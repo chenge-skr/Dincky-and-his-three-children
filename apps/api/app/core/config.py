@@ -16,8 +16,10 @@ if DB_PATH.parent != DATA_DIR:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 
-def load_env_file(path: Path) -> None:
-    """读取简单的 KEY=VALUE 文件；不覆盖进程里已经设置的变量。"""
+def load_env_file(
+    path: Path, *, override: bool = False, only: set[str] | None = None
+) -> None:
+    """读取简单的 KEY=VALUE 文件；默认不覆盖进程里已经设置的变量。"""
     if not path.exists():
         return
     try:
@@ -28,7 +30,11 @@ def load_env_file(path: Path) -> None:
             key, value = line.split("=", 1)
             key = key.strip()
             value = value.strip().strip('"').strip("'")
-            if key and value and key not in os.environ:
+            if not key or not value:
+                continue
+            if only is not None and key not in only:
+                continue
+            if key not in os.environ or override:
                 os.environ[key] = value
     except Exception:  # noqa: BLE001
         pass
@@ -37,3 +43,25 @@ def load_env_file(path: Path) -> None:
 # 两个常见位置都支持：项目根目录 .env 优先，其次是 apps/api/.env
 load_env_file(ROOT / ".env")
 load_env_file(ROOT / "apps" / "api" / ".env")
+
+# 运行中允许热更新的配置：填完 key 保存后无需重启（OFFLINE_MODE 仍需重启）。
+HOT_RELOAD_ENV_KEYS = {
+    "DEEPSEEK_API_KEY",
+    "DEEPSEEK_MODEL",
+    "DEEPSEEK_BASE_URL",
+    "DEEPSEEK_MAX_TOKENS",
+    "LLM_TRUST_ENV",
+    "SEARCH_PROVIDER",
+    "TAVILY_API_KEY",
+    "BOCHA_API_KEY",
+    "SERPER_API_KEY",
+    "KEYLESS_SEARCH",
+    "SEARCH_CACHE_TTL_SECONDS",
+    "SEARCH_MIN_INTERVAL_MS",
+}
+
+
+def refresh_env_file() -> None:
+    """重新读取 .env 的模型/搜索配置；不覆盖 OFFLINE_MODE 等进程开关。"""
+    for path in (ROOT / ".env", ROOT / "apps" / "api" / ".env"):
+        load_env_file(path, override=True, only=HOT_RELOAD_ENV_KEYS)

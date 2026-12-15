@@ -65,6 +65,8 @@ export default function Home() {
         daily_minutes: minutes,
         // 没选文件时走后台检索建课；选了文件则先同步建课再逐个上传，避免解析竞态。
         async_build: files.length === 0,
+        // 选了用户资料就按资料驱动生成，不再命中同名预置课包。
+        force_custom: files.length > 0,
       });
       const failures: string[] = [];
       for (let index = 0; index < files.length; index += 1) {
@@ -168,8 +170,11 @@ export default function Home() {
                 {intake.mode === "fast" ? "速成" : intake.mode === "deep" ? "厚积薄发" : "稳扎稳打"} ·{" "}
                 {intake.deadline_days} 天 · 每天 {intake.daily_minutes} 分钟
               </p>
-              {intake.matched_pack && (
+              {intake.matched_pack && files.length === 0 && (
                 <p className="text-emerald-700">命中预置课包（{intake.matched_pack}），会直接使用校订好的内容。</p>
+              )}
+              {files.length > 0 && (
+                <p className="text-emerald-700">已选择资料：按你的资料生成，不加载预置课包。</p>
               )}
               {intake.notes.length > 0 && (
                 <p className="text-slate-500">说明：{intake.notes.join("；")}</p>

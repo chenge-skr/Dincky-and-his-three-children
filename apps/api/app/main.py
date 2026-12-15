@@ -23,6 +23,7 @@ from .routers import (
     videos,
 )
 from .services.policy import ensure_policies
+from .services.cards import refresh_custom_estimates
 from .services import jobs
 
 
@@ -32,6 +33,7 @@ async def lifespan(app: FastAPI):
     run_migrations(engine)
     with SessionLocal() as db:
         ensure_policies(db)
+        refresh_custom_estimates(db)
     jobs.recover_interrupted()
     yield
 

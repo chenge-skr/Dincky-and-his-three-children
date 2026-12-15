@@ -10,6 +10,7 @@ export default function Derive() {
   const [questionId, setQuestionId] = useState<number | null>(null);
   const [text, setText] = useState("");
 
+  const course = useQuery({ queryKey: ["course", id], queryFn: () => api.course(id) });
   const questions = useQuery({ queryKey: ["questions", id], queryFn: () => api.questions(id) });
   const derivable = questions.data?.filter((q) => q.has_derivation) ?? [];
   const selectedId = questionId ?? derivable[0]?.id ?? null;
@@ -29,6 +30,21 @@ export default function Derive() {
   const result = check.data;
   const selected = derivable.find((q) => q.id === selectedId);
 
+  if (course.data && !course.data.supports_derivation) {
+    return (
+      <div className="mx-auto flex min-h-full max-w-[430px] flex-col bg-slate-50 px-5 pt-8 pb-12">
+        <button onClick={() => navigate(`/courses/${id}`)} className="text-sm text-slate-400">
+          ← 课程
+        </button>
+        <h1 className="mt-3 text-2xl font-semibold text-slate-900">推导批改</h1>
+        <p className="mt-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm leading-6 text-slate-500">
+          当前主题不属于形式化推导学科。推导批改只在数学、概率统计、逻辑、离散数学等
+          形式化学科中提供；其他主题不需要使用 SymPy 逐步推导。
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto flex min-h-full max-w-[430px] flex-col bg-slate-50 px-5 pt-8 pb-12">
       <button onClick={() => navigate(`/courses/${id}`)} className="text-sm text-slate-400">
@@ -38,6 +54,13 @@ export default function Derive() {
       <p className="mt-1 text-xs text-slate-500">
         每行写一个等式。系统用符号计算逐步核对，定位最早出错的一步。
       </p>
+
+      {!questions.isLoading && derivable.length === 0 && (
+        <p className="mt-4 rounded-2xl border border-blue-100 bg-blue-50 p-4 text-xs leading-6 text-blue-800">
+          当前主题暂时没有带参考推导的题。推导批改只适用于有形式化步骤的题目，
+          其他选择题仍按选项判分和错因补救处理。
+        </p>
+      )}
 
       <label className="mt-5 block rounded-2xl border border-slate-200 bg-white p-3">
         <span className="text-[11px] text-slate-400">选一道有参考推导的题</span>

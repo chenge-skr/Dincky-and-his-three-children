@@ -9,6 +9,7 @@ import type {
   Coverage,
   Cue,
   Current,
+  DeleteCourseResult,
   EventResponse,
   EvidenceItem,
   IntakeResult,
@@ -25,7 +26,7 @@ import type {
   StageSummary,
   Stages,
   SwapResult,
-  Term,
+  TermsResponse,
   TraceItem,
   TodayInfo,
   UploadResult,
@@ -54,6 +55,7 @@ export const api = {
     deadline_days: number;
     daily_minutes: number;
     async_build?: boolean;
+    force_custom?: boolean;
   }) =>
     request<Course>("/courses", { method: "POST", body: JSON.stringify(body) }),
 
@@ -64,6 +66,8 @@ export const api = {
     }),
 
   course: (id: number) => request<Course>(`/courses/${id}`),
+  deleteCourse: (id: number) =>
+    request<DeleteCourseResult>(`/courses/${id}`, { method: "DELETE" }),
   courses: () => request<Course[]>("/courses"),
   build: (id: number) => request<BuildInfo>(`/courses/${id}/build`),
   retryBuild: (id: number) =>
@@ -143,8 +147,10 @@ export const api = {
     ),
   handoff: (token: string) =>
     request<{ course_id: number; stage_id: number | null; cursor: number }>(`/handoff/${token}`),
-  terms: (courseId: number) =>
-    request<{ terms: Term[] }>(`/courses/${courseId}/terms`).then((r) => r.terms),
+  terms: (courseId: number, refresh = false) =>
+    request<TermsResponse>(
+      `/courses/${courseId}/terms${refresh ? "?refresh=true" : ""}`,
+    ),
   diffs: (courseId: number) =>
     request<{ diffs: DiffItem[] }>(`/courses/${courseId}/diffs`).then((r) => r.diffs),
   traces: (courseId: number) =>

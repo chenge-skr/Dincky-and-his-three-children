@@ -21,6 +21,7 @@ from ..models.entities import (
     Stage,
     utcnow,
 )
+from . import cards as cards_service
 from . import documents, generation, llm, material as material_service, ocr
 
 UPLOAD_DIR = DATA_DIR / "uploads"
@@ -654,14 +655,20 @@ def _derive_candidate_concepts(
     blocks: list[dict], suffix: str, display_name: str
 ) -> list[dict]:
     """从一个新资料里抽候选概念（LLM 可用时优先，离线按标题降级）。"""
+    pdf_single = None
     if suffix == ".pdf":
-        derived = [
+        pdf_single = [
             {
                 "code": "m1",
                 "name": display_name or "课程资料",
                 "slides": sorted({b["page"] for b in blocks}),
             }
         ]
+        derived = (
+            material_service.derive_concepts(blocks)
+            if llm.enabled()
+            else pdf_single
+        )
     elif suffix in STRUCTURE_SUFFIXES:
         derived = material_service.derive_concepts(blocks)
     else:
@@ -696,6 +703,8 @@ def _derive_candidate_concepts(
                 )
             if reshaped:
                 derived = reshaped
+        elif pdf_single is not None:
+            derived = pdf_single
     if derived:
         meaningful = [c for c in derived if not _is_generic_concept_name(c["name"])]
         generic_slides = [
@@ -873,14 +882,20 @@ def _derive_structure(
         ".xlsx",
         ".pdf",
     }:
+        pdf_single = None
         if suffix == ".pdf":
-            derived = [
+            pdf_single = [
                 {
                     "code": "m1",
                     "name": "课程资料",
                     "slides": sorted({b["page"] for b in blocks}),
                 }
             ]
+            derived = (
+                material_service.derive_concepts(blocks)
+                if llm.enabled()
+                else pdf_single
+            )
         else:
             derived = material_service.derive_concepts(blocks)
         if llm.enabled():
@@ -911,6 +926,8 @@ def _derive_structure(
                     )
                 if reshaped:
                     derived = reshaped
+            elif pdf_single is not None:
+                derived = pdf_single
         concepts_created = material_service.create_structure(db, course, blocks, derived)
         concepts = db.query(Concept).filter_by(course_id=course_id).all()
         for item in derived:
@@ -1335,6 +1352,7 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
         _refresh_citations(db, course_id, resource.id, removed_ids)
 
     question_total = 0
+    stage_authored = 0
     if concepts_created:
         per_concept = {"fast": 1, "steady": 2, "deep": 2}.get(course.mode, 2)
         for item in derived:
@@ -1364,18 +1382,6 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
                 }
                 for e in rows
             ]
-            if llm.enabled():
-                questions = generation.generate_questions(
-                    concept.name,
-                    ev_payload,
-                    per_concept,
-                    db=db,
-                    course_id=course_id,
-                    concept_code=item["code"],
-                )
-                question_total += generation.add_questions_to_stage(
-                    db, course, stage, concept, questions
-                )
             lecture = (
                 db.query(Card)
                 .filter_by(course_id=course_id, stage_id=stage.id, type="lecture")
@@ -1383,17 +1389,31 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
             )
             if lecture:
                 payload = dict(lecture.payload or {})
-                payload["citations"] = [
-                    {
-                        "evidence_id": e.id,
-                        "page": e.page,
-                        "bbox": e.bbox,
-                        "locator": e.locator or {},
-                        "quote": (e.text or "")[:160],
-                    }
-                    for e in rows[:3]
-                ]
-                lecture.payload = payload
+                if not payload.get("citations"):
+                    payload["citations"] = [
+                        {
+                            "evidence_id": e.id,
+                            "page": e.page,
+                            "bbox": e.bbox,
+                            "locator": e.locator or {},
+                            "quote": (e.text or "")[:160],
+                        }
+                        for e in rows[:3]
+                    ]
+                    lecture.payload = payload
+            if llm.enabled():
+                result = generation.author_stage(
+                    db,
+                    course,
+                    stage,
+                    concept,
+                    ev_payload,
+                    per_concept,
+                )
+                question_total += result["questions"]
+                if result["authored"]:
+                    stage_authored += 1
+            cards_service.refresh_stage_estimate(db, stage, concept)
 
     if concepts_created:
         _record_job(
@@ -1402,16 +1422,30 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
             [
                 ("Miner", "structure", f"从资料抽取 {concepts_created} 个知识点", {"concepts": concepts_created}),
                 ("Scout", "evidence", f"切出 {len(blocks)} 条证据块", {"blocks": len(blocks)}),
-                ("Composer", "compile", f"编排 {concepts_created} 个关卡", {"stages": concepts_created}),
+                (
+                    "Composer",
+                    "compile",
+                    f"编排 {concepts_created} 个关卡"
+                    + (f"；LLM 编撰 {stage_authored} 关" if stage_authored else ""),
+                    {"stages": concepts_created, "llm_authored": stage_authored},
+                ),
                 (
                     "CrossChecker",
                     "verify",
                     (
                         f"生成并校验 {question_total} 道题；规则门/盲审/冲突辩论通过，引用入库"
                         if question_total
-                        else "规则检查通过；题目生成需配置模型（当前无题目）"
+                        else (
+                            "规则检查通过；关卡讲解引用已校验，题目生成需配置模型"
+                            if stage_authored
+                            else "规则检查通过；题目生成需配置模型（当前无题目）"
+                        )
                     ),
-                    {"gates": ["citation", "structure"], "questions": question_total},
+                    {
+                        "gates": ["citation", "structure"],
+                        "questions": question_total,
+                        "llm_authored": stage_authored,
+                    },
                 ),
             ],
         )

@@ -1,5 +1,12 @@
 export type Mode = "fast" | "steady" | "deep";
 
+export interface DeleteCourseResult {
+  deleted: boolean;
+  course_id: number;
+  files_deleted: boolean;
+  message: string;
+}
+
 export interface Course {
   id: number;
   subject: string;
@@ -8,6 +15,7 @@ export interface Course {
   deadline_days: number;
   daily_minutes: number;
   status: string;
+  supports_derivation?: boolean;
 }
 
 export interface IntakeResult {
@@ -445,6 +453,14 @@ export interface Term {
   zh: string;
   en: string;
   note: string;
+}
+
+export interface TermsResponse {
+  course_id: number;
+  terms: Term[];
+  source: string;
+  generated_by: string;
+  cached: boolean;
 }
 
 export interface DiffItem {

@@ -28,6 +28,7 @@ from ..schemas import (
     CoverageOut,
     CoverageRow,
     CurrentOut,
+    DeleteCourseOut,
     EvidenceOut,
     EvidencesOut,
     MasteryOut,
@@ -57,7 +58,7 @@ from ..services.catalog import (
 from ..services.planner import build_plan
 from ..services.progress import payload as today_payload, today_row
 from ..services import search as search_service
-from ..services import jobs, scheduler
+from ..services import course_admin, jobs, scheduler, terms as terms_service
 from ..services.scoring import (
     concept_accuracy,
     concept_evidence_count,
@@ -82,12 +83,14 @@ def create_course(body: CourseCreate, db: Session = Depends(get_db)):
         return create_course_from_pack(
             db, pack_id, body.mode, body.deadline_days, body.daily_minutes
         )
-    # 输入了科目但没有指定课包：若命中预置课包就用它，否则建自定义主题
-    for item in list_packs():
-        if item["subject"] == body.subject.strip():
-            return create_course_from_pack(
-                db, item["id"], body.mode, body.deadline_days, body.daily_minutes
-            )
+    # 输入了科目但没有指定课包：若命中预置课包就用它，否则建自定义主题。
+    # 首页选了用户资料时 force_custom=true，不能被同名预置课包截获。
+    if not body.force_custom:
+        for item in list_packs():
+            if item["subject"] == body.subject.strip():
+                return create_course_from_pack(
+                    db, item["id"], body.mode, body.deadline_days, body.daily_minutes
+                )
     course = create_empty_course(
         db,
         body.subject.strip() or "我的主题",
@@ -165,6 +168,19 @@ def list_courses(db: Session = Depends(get_db)):
 @router.get("/{course_id}", response_model=CourseOut)
 def get_course(course_id: int, db: Session = Depends(get_db)):
     return _get_course(db, course_id)
+
+
+@router.delete("/{course_id}", response_model=DeleteCourseOut)
+def delete_course(course_id: int, db: Session = Depends(get_db)):
+    """删除主题及其题目、进度、上传文件、构建任务和缓存，不可恢复。"""
+    _get_course(db, course_id)
+    if jobs.is_active(course_id):
+        raise HTTPException(
+            409,
+            "这个主题正在后台构建，暂时不能删除；请等构建结束后再试",
+        )
+    files_deleted = course_admin.delete_course(db, course_id)
+    return DeleteCourseOut(course_id=course_id, files_deleted=files_deleted)
 
 
 @router.get("/{course_id}/build", response_model=BuildOut)
@@ -327,14 +343,11 @@ def get_today(course_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{course_id}/terms", response_model=TermsOut)
-def get_terms(course_id: int, db: Session = Depends(get_db)):
-    """双语术语本：来自该课程的预置课包。"""
+def get_terms(course_id: int, refresh: bool = False, db: Session = Depends(get_db)):
+    """双语术语/概念介绍：按上传资料生成，未上传时使用预置材料。"""
     course = _get_course(db, course_id)
-    pack = load_pack(course.pack_id or "probability-v1")
-    return TermsOut(
-        course_id=course_id,
-        terms=[TermOut(**t) for t in pack.get("terms", [])],
-    )
+    data = terms_service.build_terms(db, course, refresh=refresh)
+    return TermsOut(course_id=course_id, **data)
 
 
 def _evidence_out(db: Session, evidence: Evidence) -> EvidenceOut:

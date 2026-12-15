@@ -1,8 +1,53 @@
 """卡片渲染：把题目数据合并进卡片 payload，前端一次拿全。"""
+import math
 
 from sqlalchemy.orm import Session
 
-from ..models.entities import Card, Question
+from ..models.entities import Card, Concept, Course, Question, Stage
+
+
+def estimate_stage_minutes(cards: list[Card]) -> int:
+    """按实际卡片内容估算关卡时长；不能用原始 PPT 页数直接乘 3 分钟。"""
+    total = 0.0
+    for card in cards:
+        payload = card.payload or {}
+        if card.type == "lecture":
+            chars = len(str(payload.get("text") or ""))
+            total += max(2, min(15, math.ceil(chars / 260)))
+        elif card.type == "example":
+            chars = len(str(payload.get("text") or ""))
+            total += max(1, min(8, math.ceil(chars / 300)))
+        elif card.type == "question":
+            total += 2
+        else:
+            total += 1
+    return max(8, min(45, round(total)))
+
+
+def refresh_stage_estimate(db: Session, stage: Stage, concept: Concept | None = None) -> int:
+    db.flush()
+    cards = (
+        db.query(Card)
+        .filter_by(course_id=stage.course_id, stage_id=stage.id)
+        .all()
+    )
+    minutes = estimate_stage_minutes(cards)
+    stage.est_minutes = minutes
+    if concept is not None:
+        concept.minutes = minutes
+    return minutes
+
+
+def refresh_custom_estimates(db: Session) -> None:
+    """启动时修正历史自定义课的时长：旧算法按原始页数×3，可能得到几小时。"""
+    for course in db.query(Course).filter(Course.pack_id == "custom").all():
+        concepts = {
+            concept.id: concept
+            for concept in db.query(Concept).filter_by(course_id=course.id).all()
+        }
+        for stage in db.query(Stage).filter_by(course_id=course.id).all():
+            refresh_stage_estimate(db, stage, concepts.get(stage.concept_id))
+    db.commit()
 
 
 def card_to_dict(db: Session, card: Card) -> dict:

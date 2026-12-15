@@ -1,4 +1,5 @@
 """P2：用 DeepSeek 结构化生成检查题，并做确定性校验、盲审比对、反事实修复。"""
+import re
 
 from ..models.entities import Card, Concept, Course, Question, Stage
 from . import llm, verify
@@ -8,18 +9,70 @@ from .debate import quote_hit
 QUESTION_SYSTEM = (
     "你是出题助手。只根据给定证据出一道选择题，只输出 JSON："
     '{"questions":[{"stem":"...","options":[{"id":"a","text":"...","correct":true},'
-    '{"id":"b","text":"...","correct":false,"error_cause":"..."}],'
+    '{"id":"b","text":"...","correct":false,"error_cause":"错因代码",'
+    '"remedy_title":"针对这个错因的纠正标题","remedy":"针对这个错因的具体纠正建议"}],'
     '"dimension":"概念辨析","difficulty_prior":2,'
     '"hints":{"1":"一句话提示","2":["第一步","第二步"],"3":"完整讲解"},'
     '"source_quote":"从证据里逐字摘的一句"}]}。'
-    "必须恰好一个正确项；每个错误选项都要有一个错因；不要编造证据里没有的结论。"
+    "每道题给 3-4 个选项，正确项位置不要总固定在 a；必须恰好一个正确项；"
+    "每个错误选项都要有错因、纠错标题和纠错正文，干扰项要针对概念误区而不是随便凑数；"
+    "不要把解释写成泛泛的“再检查一遍”；不要编造证据里没有的结论。"
+    "只考学科知识：定义、原理、方法、应用、辨析、计算或例题。"
+    "禁止考教师/主讲人姓名、学校/学院、课程中英文名、QQ群/群号、联系方式、"
+    "教材版本/页码、课程安排、考核方式/比例、学分学时、教学目的、课程介绍、"
+    "“本课程属于哪一类”等课程管理信息；如果证据只有这些信息，不要出题。"
 )
+ADMIN_QUESTION_PATTERN = re.compile(
+    r"主讲人|主讲教师|授课教师|任课教师|教师姓名|哪位老师|老师是谁|"
+    r"QQ\s*群|群号|联系方式|英文名称|英文名是什么|"
+    r"教学目的|课程目的|培养目标|课程信息|"
+    r"本课程.{0,8}(?:属于|主要|内容|介绍)|"
+    r"考核方式|考核比例|平时成绩|期末(?:成绩)?占比|学分|学时|"
+    r"课程安排|上课时间|教材(?:名称|版本|第.{0,3}版)|第.{0,3}版教材"
+)
+ADMIN_CONCEPT_PATTERN = re.compile(
+    r"主讲人|授课教师|任课教师|教师姓名|学院|学校|QQ\s*群|群号|联系方式|"
+    r"英文名|课程信息|课程介绍|教学目的|考核方式|考核比例|平时成绩|学分|学时|"
+    r"课程安排|上课时间|教材版本|封面|目录|自我介绍|about\s*me|致谢",
+    re.I,
+)
+
+
+def is_admin_question_text(text: str) -> bool:
+    return bool(ADMIN_QUESTION_PATTERN.search(text or ""))
+
+
+def is_admin_question(item: dict) -> bool:
+    parts = [str(item.get("stem") or "")]
+    parts.extend(
+        str(option.get("text") or "")
+        for option in (item.get("options") or [])
+        if isinstance(option, dict)
+    )
+    return is_admin_question_text(" ".join(parts))
+
+
+def is_admin_concept_name(name: str) -> bool:
+    return bool(ADMIN_CONCEPT_PATTERN.search(name or ""))
 SOLVER_SYSTEM = "你是解题者。只看题面和选项，输出 JSON：{\"answer\":\"正确选项 id\"}。"
+STAGE_SYSTEM = (
+    "你是课程讲义编写助手。只根据给定证据为这一关写学习目标、讲义和小结，只输出 JSON："
+    '{"goal":"学习目标","lecture":"可以直接教学的讲义正文","summary":"本关小结",'
+    '"citations":[{"evidence_id":1,"quote":"从对应证据里逐字摘录的一句"}]}。'
+    "讲义要条理清楚、适合初学者，尽量给出一个由证据支持的具体例子或应用；"
+    "只能使用给定证据，不得补充常识或编造结论；"
+    "不要写教师姓名、学院/学校、QQ群、课程中英文名、课程安排、考核方式、教学目的等课程管理信息；"
+    "如果证据只有这些信息，就写“本关暂无考试知识点”；"
+    "citations 至少一条，quote 必须与对应证据原文一致；不要输出页码或虚构引用。"
+)
 CONCEPT_SYSTEM = (
     "你是课程设计助手。根据给出的章节与摘要整理知识点，只输出 JSON："
     '{"concepts":[{"name":"规范名称","aliases":["别名"],"prereq":["前置知识点名称"],'
     '"source_names":["来源章节名"]}]}。'
     "source_names 只能使用给定章节名；按由浅入深排序；可以合并同义章节，但不要编造章节。"
+    "不要提取教师/主讲人、学院/学校、课程中英文名、QQ群/群号、联系方式、"
+    "教材版本、课程安排、考核方式、学分学时、教学目的、课程介绍、封面目录等课程管理信息；"
+    "只提取可考查的学科知识概念。"
 )
 
 
@@ -42,7 +95,7 @@ def generate_concepts(sections: list[dict], max_concepts: int = 12) -> list[dict
             continue
         name = str(item.get("name") or "").strip()[:40]
         sources = [s for s in (item.get("source_names") or []) if s in known]
-        if not name or not sources or name in seen:
+        if not name or not sources or name in seen or is_admin_concept_name(name):
             continue
         seen.add(name)
         out.append(
@@ -97,6 +150,12 @@ def _repair_question(item: dict) -> dict | None:
             if not cause:
                 repairs.append("missing_error_cause_filled")
             entry["error_cause"] = cause or "misconception"
+            remedy_title = str(raw.get("remedy_title") or "").strip()
+            remedy = str(raw.get("remedy") or "").strip()
+            if remedy_title:
+                entry["remedy_title"] = remedy_title
+            if remedy:
+                entry["remedy"] = remedy
         cleaned.append(entry)
     if len(cleaned) < 2 or not correct_seen:
         return None
@@ -184,6 +243,140 @@ def _run_conflict_debate(
         return None
 
 
+def _stage_prompt(concept_name: str, evidence: list[dict]) -> str:
+    lines = []
+    for item in evidence[:14]:
+        label = f"第{item.get('page')}页" if item.get("page") else "文档/网页"
+        lines.append(f"[{item.get('evidence_id')}] {label}：{str(item.get('text') or '')[:420]}")
+    return f"知识点：{concept_name}\n证据：\n" + "\n".join(lines)
+
+
+def generate_stage_content(concept_name: str, evidence: list[dict]) -> dict | None:
+    """用模型编撰关卡目标/讲义/小结；引用必须能逐字命中证据，否则整体降级。"""
+    if not llm.enabled() or not evidence:
+        return None
+    data = llm.chat_json(
+        STAGE_SYSTEM,
+        _stage_prompt(concept_name, evidence),
+        timeout=50.0,
+    )
+    if not isinstance(data, dict):
+        return None
+    goal = str(data.get("goal") or "").strip()
+    lecture = str(data.get("lecture") or "").strip()
+    summary = str(data.get("summary") or "").strip()
+    if not lecture or not summary:
+        return None
+    if not goal:
+        goal = f"学完这一关，能说清「{concept_name}」的要点。"
+    by_id = {}
+    for item in evidence:
+        try:
+            by_id[int(item.get("evidence_id"))] = item
+        except (TypeError, ValueError):
+            continue
+    citations = []
+    seen_ids: set[int] = set()
+    for raw in data.get("citations") or []:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            evidence_id = int(raw.get("evidence_id"))
+        except (TypeError, ValueError):
+            continue
+        quote = str(raw.get("quote") or "").strip()
+        item = by_id.get(evidence_id)
+        if item is None or evidence_id in seen_ids or not quote:
+            continue
+        if not quote_hit(quote, [str(item.get("text") or "")]):
+            continue
+        seen_ids.add(evidence_id)
+        citations.append(
+            {
+                "evidence_id": evidence_id,
+                "page": item.get("page"),
+                "bbox": item.get("bbox"),
+                "locator": item.get("locator") or {},
+                "quote": quote,
+            }
+        )
+        if len(citations) >= 4:
+            break
+    if not citations:
+        return None
+    return {
+        "goal": goal,
+        "lecture": lecture,
+        "summary": summary,
+        "citations": citations,
+    }
+
+
+def apply_stage_content(db, stage: Stage, content: dict) -> bool:
+    """只替换已有 goal/lecture/summary 卡片，不改变卡片顺序和题型。"""
+    cards = (
+        db.query(Card)
+        .filter_by(course_id=stage.course_id, stage_id=stage.id)
+        .order_by(Card.order_index)
+        .all()
+    )
+    by_type = {card.type: card for card in cards}
+    changed = False
+    for card_type in ("goal", "lecture", "summary"):
+        card = by_type.get(card_type)
+        text = content.get(card_type)
+        if not card or not text:
+            continue
+        payload = dict(card.payload or {})
+        payload["text"] = text
+        payload["authored_by"] = "llm"
+        if card_type == "lecture":
+            payload["citations"] = content.get("citations") or []
+        card.payload = payload
+        changed = True
+    return changed
+
+
+def author_stage(
+    db,
+    course: Course,
+    stage: Stage,
+    concept: Concept,
+    evidence: list[dict],
+    question_count: int = 2,
+    *,
+    allow_questions: bool = True,
+    allow_content: bool = True,
+) -> dict:
+    """LLM 编撰一个关卡 + 出题；失败时保留原有规则卡片。"""
+    result = {"authored": False, "questions": 0}
+    if not llm.enabled() or not evidence:
+        return result
+    if allow_content:
+        content = generate_stage_content(concept.name, evidence)
+        if content and apply_stage_content(db, stage, content):
+            result["authored"] = True
+    if allow_questions:
+        existing = (
+            db.query(Question)
+            .filter_by(course_id=course.id, concept_code=concept.code)
+            .first()
+        )
+        if existing is None:
+            questions = generate_questions(
+                concept.name,
+                evidence,
+                question_count,
+                db=db,
+                course_id=course.id,
+                concept_code=concept.code,
+            )
+            result["questions"] = add_questions_to_stage(
+                db, course, stage, concept, questions
+            )
+    return result
+
+
 def generate_questions(
     concept_name: str,
     evidence,
@@ -208,6 +401,8 @@ def generate_questions(
     accepted = []
     for raw in items:
         if not isinstance(raw, dict):
+            continue
+        if is_admin_question(raw):
             continue
         state: dict = {"solver_answer": None, "debate": None}
 

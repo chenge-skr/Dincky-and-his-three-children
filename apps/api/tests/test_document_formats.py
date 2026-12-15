@@ -281,3 +281,43 @@ def test_legacy_ppt_pipeline_uses_pure_python_converter(client, monkeypatch):
         c["name"] for c in client.get(f"/courses/{cid}/concepts").json()["concepts"]
     }
     assert body["resource"]["note"]
+
+
+def test_delete_course_removes_related_data_and_upload_cache(client):
+    from app.core.db import SessionLocal
+    from app.models.entities import Course, Evidence, Stage, StudyState
+    from app.services.uploads import UPLOAD_DIR
+
+    cid = _course(client, subject="待删除主题")
+    response = client.post(
+        f"/courses/{cid}/resources/upload",
+        files={
+            "file": (
+                "delete-me.md",
+                "# 临时知识点\n\n删除主题时应清理这段内容。\n".encode("utf-8"),
+                "text/markdown",
+            )
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert client.post(f"/courses/{cid}/events", json={"type": "skip"}).status_code == 200
+    assert (UPLOAD_DIR / str(cid)).exists()
+
+    deleted = client.delete(f"/courses/{cid}")
+    assert deleted.status_code == 200, deleted.text
+    body = deleted.json()
+    assert body["deleted"] is True
+    assert body["course_id"] == cid
+    assert body["files_deleted"] is True
+    assert client.get(f"/courses/{cid}").status_code == 404
+    assert cid not in {c["id"] for c in client.get("/courses").json()}
+    assert not (UPLOAD_DIR / str(cid)).exists()
+
+    db = SessionLocal()
+    try:
+        assert db.get(Course, cid) is None
+        assert db.query(Evidence).filter_by(course_id=cid).count() == 0
+        assert db.query(Stage).filter_by(course_id=cid).count() == 0
+        assert db.get(StudyState, cid) is None
+    finally:
+        db.close()

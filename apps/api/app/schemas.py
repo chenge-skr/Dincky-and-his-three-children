@@ -13,6 +13,7 @@ class CourseCreate(BaseModel):
     deadline_days: int = Field(default=7, ge=1, le=60)
     daily_minutes: int = Field(default=30, ge=5, le=240)
     async_build: bool = False
+    force_custom: bool = False
 
 
 class CourseOut(BaseModel):
@@ -25,8 +26,16 @@ class CourseOut(BaseModel):
     pack_id: str
     status: str
     created_at: datetime
+    supports_derivation: bool = False
 
     model_config = {"from_attributes": True}
+
+
+class DeleteCourseOut(BaseModel):
+    deleted: bool = True
+    course_id: int
+    files_deleted: bool = True
+    message: str = "主题及关联数据已删除"
 
 
 class IntakeIn(BaseModel):
@@ -472,6 +481,9 @@ class TermOut(BaseModel):
 class TermsOut(BaseModel):
     course_id: int
     terms: list[TermOut]
+    source: str = ""
+    generated_by: str = ""
+    cached: bool = False
 
 
 class ShareStage(BaseModel):

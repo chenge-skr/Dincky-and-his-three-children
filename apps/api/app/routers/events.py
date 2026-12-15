@@ -55,8 +55,8 @@ def _help_content(question: Question, level: int) -> str:
     if isinstance(hint, str) and hint.strip():
         return hint
     return (
-        f"先把题干里的已知条件写成符号，再判断要求的是条件概率、联合概率还是后验概率。"
-        f"这道题属于「{question.concept_code}」这一知识点。"
+        "先回到题干，圈出已知条件与要求的目标；再对照本关讲义里的定义和步骤，"
+        "逐条检查自己卡在哪一步，不要直接猜结论。"
     )
 
 
@@ -144,6 +144,26 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
     remedy = None
     descent = None
     base = current.order_index if current else state.cursor
+    selected_option = next(
+        (
+            option
+            for option in (question.options or [])
+            if option.get("id") == body.selected
+        ),
+        None,
+    )
+    generated_remedy = None
+    if selected_option and not selected_option.get("correct"):
+        remedy_text = str(selected_option.get("remedy") or "").strip()
+        if remedy_text:
+            generated_remedy = {
+                "title": str(
+                    selected_option.get("remedy_title") or "针对这道题的纠错"
+                ).strip()
+                or "针对这道题的纠错",
+                "text": remedy_text,
+                "target": question.concept_code,
+            }
 
     if not correct:
         wrong_rounds = consecutive_wrong(db, course_id, question.concept_code)
@@ -216,11 +236,11 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
                 "title": title,
             }
         else:
-            remedy = REMEDIES.get(
+            remedy = generated_remedy or REMEDIES.get(
                 cause or "",
                 {
                     "title": "再检查一遍",
-                    "text": "先把已知条件写成符号，再判断要求的是条件概率还是联合概率。",
+                    "text": "对照题干和本关讲义，重新梳理已知条件、目标以及对应的关键步骤，再试一次。",
                     "target": question.concept_code,
                 },
             )

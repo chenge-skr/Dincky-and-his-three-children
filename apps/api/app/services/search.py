@@ -27,7 +27,7 @@ from ..models.entities import (
     Stage,
     utcnow,
 )
-from . import generation, llm
+from . import cards as cards_service, generation, llm
 
 CORPUS = FIXTURES.parent / "offline-corpus" / "index.json"
 
@@ -695,6 +695,7 @@ def build_from_search(db: Session, course) -> dict:
 
     order = 0
     questions_total = 0
+    stage_authored = 0
     evidence_total = 0
     for i, c in enumerate(concepts):
         concept = db.query(Concept).filter_by(course_id=course.id, code=f"s{i + 1}").one()
@@ -741,7 +742,11 @@ def build_from_search(db: Session, course) -> dict:
             ("lecture", lecture),
             ("summary", f"本关小结：{c['name']}。"),
         ]:
-            payload = {"text": text, "concept": f"s{i + 1}"}
+            payload = {
+                "text": text,
+                "concept": f"s{i + 1}",
+                "authored_by": "rules",
+            }
             if card_type == "lecture" and ev_payloads:
                 payload["citations"] = ev_payloads[:3]
             db.add(
@@ -756,17 +761,18 @@ def build_from_search(db: Session, course) -> dict:
             order += 1
         order += 1
         if llm.enabled():
-            questions = generation.generate_questions(
-                concept.name,
-                ev_payloads or [lecture],
+            result = generation.author_stage(
+                db,
+                course,
+                stage,
+                concept,
+                ev_payloads,
                 2,
-                db=db,
-                course_id=course.id,
-                concept_code=f"s{i + 1}",
             )
-            questions_total += generation.add_questions_to_stage(
-                db, course, stage, concept, questions
-            )
+            questions_total += result["questions"]
+            if result["authored"]:
+                stage_authored += 1
+        cards_service.refresh_stage_estimate(db, stage, concept)
 
     for diff in diffs:
         db.add(
@@ -817,8 +823,20 @@ def build_from_search(db: Session, course) -> dict:
                 + (f"（候选 {raw_total} 个，先取前 12 个）" if raw_total > len(concepts) else ""),
                 {"diffs": len(diffs), "candidates": raw_total},
             ),
-            ("Composer", "compile", f"编排 {len(concepts)} 个关卡", {"questions": questions_total}),
-            ("CrossChecker", "verify", "结构与引用检查通过", {"concepts": len(concepts)}),
+            (
+                "Composer",
+                "compile",
+                f"编排 {len(concepts)} 个关卡"
+                + (f"；LLM 编撰 {stage_authored} 关" if stage_authored else ""),
+                {"questions": questions_total, "llm_authored": stage_authored},
+            ),
+            (
+                "CrossChecker",
+                "verify",
+                "结构与引用检查通过"
+                + (f"；LLM 讲义引用命中校验 {stage_authored} 关" if stage_authored else ""),
+                {"concepts": len(concepts), "llm_authored": stage_authored},
+            ),
         ],
     )
     db.commit()

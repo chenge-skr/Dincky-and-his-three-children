@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 
 const MODE_DOT: Record<string, string> = {
@@ -9,14 +9,72 @@ const MODE_DOT: Record<string, string> = {
   deep: "bg-emerald-500",
 };
 
+const COURSE_QUERY_KEYS = new Set([
+  "course",
+  "plan",
+  "stages",
+  "coverage",
+  "mastery",
+  "resources",
+  "today",
+  "terms",
+  "diffs",
+  "messages",
+  "questions",
+  "evidence",
+  "summary",
+  "build",
+  "traces",
+  "current",
+  "calibration",
+]);
+
 export default function Shell() {
   const [open, setOpen] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
   const match = location.pathname.match(/^\/courses\/(\d+)/);
   const cid = match ? Number(match[1]) : null;
   const courses = useQuery({ queryKey: ["courses"], queryFn: () => api.courses() });
   const active = courses.data?.find((c) => c.id === cid);
+
+  const removeCourse = useMutation({
+    mutationFn: (id: number) => api.deleteCourse(id),
+    onSuccess: (result, id) => {
+      setDeletingId(null);
+      queryClient.removeQueries({
+        predicate: (query) => {
+          const [name, keyId] = query.queryKey;
+          return (
+            typeof name === "string" &&
+            COURSE_QUERY_KEYS.has(name) &&
+            keyId === id
+          );
+        },
+      });
+      queryClient.invalidateQueries({ queryKey: ["courses"] });
+      if (cid === id) navigate("/", { replace: true });
+      if (!result.files_deleted) {
+        window.alert("主题数据已删除，但部分上传缓存未能清理，请稍后检查 data/uploads 目录。");
+      }
+    },
+    onError: (error) => {
+      setDeletingId(null);
+      window.alert(`删除失败：${(error as Error).message}`);
+    },
+  });
+
+  const requestDelete = (id: number, subject: string) => {
+    if (removeCourse.isPending) return;
+    const confirmed = window.confirm(
+      `删除主题「${subject}」？\n\n主题下的资料、关卡、题目、作答记录、构建轨迹和上传缓存都会删除，且不能恢复。`,
+    );
+    if (!confirmed) return;
+    setDeletingId(id);
+    removeCourse.mutate(id);
+  };
 
   const go = (to: string) => {
     navigate(to);
@@ -28,7 +86,9 @@ export default function Shell() {
         { label: "学习总览", to: `/courses/${cid}` },
         { label: "课内问答", to: `/courses/${cid}/chat` },
         { label: "课程质检", to: `/courses/${cid}/qc` },
-        { label: "推导批改", to: `/courses/${cid}/derive` },
+        ...(active?.supports_derivation
+          ? [{ label: "推导批改", to: `/courses/${cid}/derive` }]
+          : []),
         { label: "题库校准", to: `/courses/${cid}/calibration` },
         { label: "双语术语", to: `/courses/${cid}/terms` },
       ]
@@ -61,16 +121,45 @@ export default function Shell() {
           <p className="px-1 pb-1 text-[11px] text-slate-400">主题</p>
           <div className="space-y-1">
             {courses.data?.map((c) => (
-              <button
-                key={c.id}
-                onClick={() => go(`/courses/${c.id}/chat`)}
-                className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] ${
-                  cid === c.id ? "bg-slate-100 text-slate-900" : "text-slate-600 hover:bg-slate-50"
-                }`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${MODE_DOT[c.mode] ?? "bg-slate-400"}`} />
-                <span className="truncate">{c.subject}</span>
-              </button>
+              <div key={c.id} className="flex items-center gap-0.5">
+                <button
+                  onClick={() => go(`/courses/${c.id}/chat`)}
+                  className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] ${
+                    cid === c.id ? "bg-slate-100 text-slate-900" : "text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${MODE_DOT[c.mode] ?? "bg-slate-400"}`} />
+                  <span className="truncate">{c.subject}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => requestDelete(c.id, c.subject)}
+                  disabled={deletingId === c.id || removeCourse.isPending}
+                  title="删除主题及其后台缓存"
+                  aria-label={`删除主题 ${c.subject}`}
+                  className="shrink-0 rounded-md p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:cursor-wait disabled:opacity-40"
+                >
+                  {deletingId === c.id ? (
+                    <span className="text-[11px] leading-none">…</span>
+                  ) : (
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-3.5 w-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M3 6h18" />
+                      <path d="M8 6V4h8v2" />
+                      <path d="M19 6l-1 14H6L5 6" />
+                      <path d="M10 11v5M14 11v5" />
+                    </svg>
+                  )}
+                </button>
+              </div>
             ))}
             {courses.data?.length === 0 && (
               <p className="px-2 text-[11px] text-slate-400">还没有主题</p>

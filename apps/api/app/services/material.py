@@ -169,7 +169,7 @@ def create_structure(
                 code=c["code"],
                 name=c["name"],
                 weight=round(1 / total, 3),
-                minutes=max(8, len(c["slides"]) * 3),
+                minutes=8,
                 keywords=keywords,
             )
         )
@@ -207,7 +207,11 @@ def create_structure(
                     stage_id=stage.id,
                     order_index=order,
                     type=card_type,
-                    payload={"text": text, "concept": c["code"]},
+                    payload={
+                        "text": text,
+                        "concept": c["code"],
+                        "authored_by": "rules",
+                    },
                 )
             )
             order += 1

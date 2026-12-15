@@ -12,12 +12,13 @@ from ..models.entities import (
     Card,
     Concept,
     ConceptEdge,
+    Evidence,
     ItemParam,
     Question,
     Stage,
     StudyState,
 )
-from . import calibration
+from . import calibration, cards as cards_service, generation, llm
 from .scoring import concept_accuracy
 
 
@@ -98,6 +99,55 @@ def _candidate(
                 "priority": priority,
             }
     return best
+
+
+def _backfill_stage(db: Session, course, stage: Stage, concept: Concept) -> None:
+    """补上离线阶段缺少的 LLM 关卡内容/题目；已有模型内容则不重复调用。"""
+    if course.pack_id != "custom" or not llm.enabled() or concept is None:
+        return
+    cards = _stage_cards(
+        db.query(Card).filter_by(course_id=course.id).all(), stage.id
+    )
+    lecture = next((card for card in cards if card.type == "lecture"), None)
+    authored = bool(lecture and (lecture.payload or {}).get("authored_by") == "llm")
+    has_questions = (
+        db.query(Question)
+        .filter_by(course_id=course.id, concept_code=concept.code)
+        .first()
+        is not None
+    )
+    if authored and has_questions:
+        return
+    rows = (
+        db.query(Evidence)
+        .filter_by(course_id=course.id, concept_code=concept.code)
+        .order_by(Evidence.id)
+        .all()
+    )
+    if not rows:
+        return
+    payloads = [
+        {
+            "evidence_id": row.id,
+            "text": row.text,
+            "page": row.page,
+            "bbox": row.bbox,
+            "locator": row.locator or {},
+        }
+        for row in rows
+    ]
+    count = {"fast": 1, "steady": 2, "deep": 2}.get(course.mode, 2)
+    generation.author_stage(
+        db,
+        course,
+        stage,
+        concept,
+        payloads,
+        count,
+        allow_questions=not has_questions,
+        allow_content=not authored,
+    )
+    cards_service.refresh_stage_estimate(db, stage, concept)
 
 
 def select_next_stage(db: Session, course) -> dict:
@@ -226,6 +276,8 @@ def select_next_stage(db: Session, course) -> dict:
             state.cursor = start_card_order
             state.pending_help_level = 0
 
+    # 已经进入关卡但尚未由模型编撰时，补本关内容与题目；一个阶段只补一次。
+    _backfill_stage(db, course, stage, concept)
     db.commit()
     return {
         "stage_id": stage.id,

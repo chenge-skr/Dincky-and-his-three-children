@@ -36,6 +36,12 @@ class Course(Base):
     build_steps: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
+    @property
+    def supports_derivation(self) -> bool:
+        from ..services.subjects import supports_derivation
+
+        return supports_derivation(self.subject)
+
 
 class StudyState(Base):
     __tablename__ = "study_states"

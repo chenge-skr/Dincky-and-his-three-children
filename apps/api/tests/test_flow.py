@@ -484,6 +484,303 @@ def test_question_parse_repairs_duplicate_correct():
     assert sum(1 for o in parsed[0]["options"] if o["correct"]) == 1
 
 
+def test_force_custom_skips_same_name_preset_pack(client):
+    preset = client.post(
+        "/courses",
+        json={"subject": "汇编语言", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
+    ).json()
+    assert preset["pack_id"] == "assembly-v1"
+
+    custom = client.post(
+        "/courses",
+        json={
+            "subject": "汇编语言",
+            "force_custom": True,
+            "mode": "steady",
+            "deadline_days": 7,
+            "daily_minutes": 30,
+        },
+    ).json()
+    assert custom["pack_id"] == "custom"
+    resources = client.get(f"/courses/{custom['id']}/resources").json()["resources"]
+    assert all(r["kind"] != "preset" for r in resources)
+
+
+def test_terms_generate_from_uploaded_materials(client, monkeypatch):
+    from app.services import llm
+
+    cid = client.post(
+        "/courses",
+        json={"subject": "线性代数", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
+    ).json()["id"]
+    upload = client.post(
+        f"/courses/{cid}/resources/upload",
+        files={
+            "file": (
+                "linear.md",
+                "# 矩阵\n\n矩阵是一个按行列排列的数表。\n\n# 行列式\n\n行列式是对应方阵的一个数。\n".encode(
+                    "utf-8"
+                ),
+                "text/markdown",
+            )
+        },
+    )
+    assert upload.status_code == 200, upload.text
+
+    calls = {"n": 0}
+    monkeypatch.setattr(llm, "enabled", lambda: True)
+
+    def fake(system, user, timeout=40.0, max_tokens=None):
+        calls["n"] += 1
+        assert "术语" in system
+        assert "矩阵" in user
+        return {
+            "terms": [
+                {"zh": "矩阵", "en": "matrix", "note": "按行列排列的数表，是线性代数的基本对象。"},
+                {"zh": "行列式", "en": "determinant", "note": "对应方阵的一个数，用来判断可逆性等。"},
+            ]
+        }
+
+    monkeypatch.setattr(llm, "chat_json", fake)
+    first = client.get(f"/courses/{cid}/terms").json()
+    assert first["source"] == "uploads"
+    assert first["generated_by"] == "llm"
+    assert first["cached"] is False
+    assert {t["zh"] for t in first["terms"]} == {"矩阵", "行列式"}
+    assert first["terms"][0]["note"]
+
+    second = client.get(f"/courses/{cid}/terms").json()
+    assert second["cached"] is True
+    assert calls["n"] == 1
+
+
+def test_terms_fallback_to_preset_materials(client):
+    course = client.post(
+        "/courses",
+        json={"subject": "概率论", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
+    ).json()
+    assert course["pack_id"] == "probability-v1"
+    result = client.get(f"/courses/{course['id']}/terms").json()
+    assert result["source"] == "preset"
+    assert result["generated_by"] == "preset"
+    assert result["terms"]
+
+
+def test_formal_derivation_subject_flag(client):
+    assembly = client.post(
+        "/courses",
+        json={"subject": "汇编语言", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
+    ).json()
+    assert assembly["supports_derivation"] is False
+
+    math = client.post(
+        "/courses",
+        json={"subject": "线性代数", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
+    ).json()
+    assert math["supports_derivation"] is True
+
+    probability = client.post(
+        "/courses",
+        json={"subject": "概率论", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
+    ).json()
+    assert probability["supports_derivation"] is True
+
+
+def test_admin_questions_are_filtered():
+    from app.services.generation import is_admin_question
+
+    assert is_admin_question(
+        {"stem": "根据课程信息，下列哪一项是主讲人？", "options": []}
+    )
+    assert is_admin_question(
+        {"stem": "该课程的英文名称是什么？", "options": []}
+    )
+    assert is_admin_question(
+        {"stem": "学习本课程的教学目的之一是？", "options": []}
+    )
+    assert not is_admin_question(
+        {
+            "stem": "关于“软件逆向分析”这一概念，下列说法最符合定义的是？",
+            "options": [{"text": "从可执行程序出发分析结构和行为"}],
+        }
+    )
+
+
+def test_llm_question_keeps_generated_remedy():
+    from app.services.generation import parse_questions
+
+    parsed = parse_questions(
+        {
+            "questions": [
+                {
+                    "stem": "矩阵是什么？",
+                    "options": [
+                        {"id": "a", "text": "数表", "correct": True},
+                        {
+                            "id": "b",
+                            "text": "一个数",
+                            "correct": False,
+                            "error_cause": "confuse",
+                            "remedy_title": "别把矩阵当成单个数",
+                            "remedy": "矩阵是按行列排列的数表，要同时看它的行和列。",
+                        },
+                    ],
+                }
+            ]
+        }
+    )
+    assert parsed[0]["options"][1]["remedy_title"] == "别把矩阵当成单个数"
+    assert "行和列" in parsed[0]["options"][1]["remedy"]
+
+
+def test_llm_stage_content_rejects_unverified_quotes(monkeypatch):
+    from app.services import generation, llm
+
+    monkeypatch.setattr(llm, "enabled", lambda: True)
+    evidence = [
+        {
+            "evidence_id": 5,
+            "text": "矩阵是一个数表，行列式是对应方阵的一个数。",
+            "page": 1,
+            "bbox": None,
+            "locator": {},
+        }
+    ]
+    valid = {
+        "goal": "理解矩阵",
+        "lecture": "矩阵是一个数表，行列式是对应方阵的一个数。",
+        "summary": "记住矩阵与行列式。",
+        "citations": [{"evidence_id": 5, "quote": "矩阵是一个数表"}],
+    }
+    monkeypatch.setattr(llm, "chat_json", lambda *args, **kwargs: valid)
+    content = generation.generate_stage_content("矩阵", evidence)
+    assert content is not None
+    assert content["goal"] == "理解矩阵"
+    assert content["citations"][0]["evidence_id"] == 5
+
+    invalid = dict(valid)
+    invalid["citations"] = [{"evidence_id": 5, "quote": "这句话不在资料里"}]
+    monkeypatch.setattr(llm, "chat_json", lambda *args, **kwargs: invalid)
+    assert generation.generate_stage_content("矩阵", evidence) is None
+
+
+def test_llm_authors_stage_content_on_upload(client, monkeypatch):
+    import re
+    from io import BytesIO
+
+    from app.services import llm
+    from pptx import Presentation
+
+    monkeypatch.setattr(llm, "enabled", lambda: True)
+
+    def fake(system, user, timeout=40.0):
+        if "课程设计" in system:
+            return {"concepts": []}
+        if "讲义编写" in system:
+            match = re.search(r"\[(\d+)\][^\n]*矩阵是一个数表", user)
+            return {
+                "goal": "模型生成的学习目标",
+                "lecture": "模型生成的讲义：矩阵是一个数表。",
+                "summary": "模型生成的小结。",
+                "citations": [
+                    {
+                        "evidence_id": int(match.group(1)),
+                        "quote": "矩阵是一个数表",
+                    }
+                ],
+            }
+        if "出题" in system:
+            return {"questions": []}
+        return {"answer": "a"}
+
+    monkeypatch.setattr(llm, "chat_json", fake)
+    course = client.post(
+        "/courses",
+        json={"subject": "线性代数", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
+    ).json()
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[1])
+    slide.shapes.title.text = "矩阵与行列式"
+    slide.placeholders[1].text = "矩阵是一个数表；行列式是对应方阵的一个数。"
+    buffer = BytesIO()
+    prs.save(buffer)
+    res = client.post(
+        f"/courses/{course['id']}/resources/upload",
+        files={
+            "file": (
+                "linear.pptx",
+                buffer.getvalue(),
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            )
+        },
+    )
+    assert res.status_code == 200, res.text
+    cur = client.get(f"/courses/{course['id']}/current").json()
+    assert cur["card"]["type"] == "goal"
+    assert cur["card"]["payload"]["text"] == "模型生成的学习目标"
+    assert cur["card"]["payload"]["authored_by"] == "llm"
+    client.post(f"/courses/{course['id']}/events", json={"type": "skip"})
+    lecture = client.get(f"/courses/{course['id']}/current").json()["card"]
+    assert lecture["type"] == "lecture"
+    assert lecture["payload"]["text"].startswith("模型生成的讲义")
+    assert lecture["payload"]["citations"][0]["quote"] == "矩阵是一个数表"
+
+
+def test_selecting_stage_backfills_llm_content(client, monkeypatch):
+    import re
+    from io import BytesIO
+
+    from app.services import llm
+    from pptx import Presentation
+
+    course = client.post(
+        "/courses",
+        json={"subject": "线性代数", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
+    ).json()
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[1])
+    slide.shapes.title.text = "矩阵与行列式"
+    slide.placeholders[1].text = "矩阵是一个数表。"
+    buffer = BytesIO()
+    prs.save(buffer)
+    upload = client.post(
+        f"/courses/{course['id']}/resources/upload",
+        files={
+            "file": (
+                "offline-then-llm.pptx",
+                buffer.getvalue(),
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            )
+        },
+    )
+    assert upload.status_code == 200, upload.text
+
+    monkeypatch.setattr(llm, "enabled", lambda: True)
+
+    def fake(system, user, timeout=40.0):
+        if "讲义编写" in system:
+            match = re.search(r"\[(\d+)\][^\n]*矩阵是一个数表", user)
+            return {
+                "goal": "补齐后的学习目标",
+                "lecture": "补齐后的讲义。",
+                "summary": "补齐后的小结。",
+                "citations": [
+                    {
+                        "evidence_id": int(match.group(1)),
+                        "quote": "矩阵是一个数表",
+                    }
+                ],
+            }
+        return {"questions": []}
+
+    monkeypatch.setattr(llm, "chat_json", fake)
+    chosen = client.post(f"/courses/{course['id']}/next-stage/select").json()
+    assert chosen["stage_id"]
+    cur = client.get(f"/courses/{course['id']}/current").json()
+    assert cur["card"]["payload"]["text"] == "补齐后的学习目标"
+    assert cur["card"]["payload"]["authored_by"] == "llm"
+
+
 def test_llm_generation_creates_questions(client, monkeypatch):
     from io import BytesIO
 
@@ -883,6 +1180,21 @@ def test_stages_and_summary(client):
     assert summary["accuracy"] is None
     assert summary["evidence_count"] == 0
     assert summary["next_stage_id"] == stages[1]["stage_id"]
+
+
+def test_stage_estimate_uses_actual_cards():
+    from app.models.entities import Card
+    from app.services.cards import estimate_stage_minutes
+
+    cards = [
+        Card(type="goal", payload={"text": "学完这一关"}),
+        Card(type="lecture", payload={"text": "讲" * 780}),
+        Card(type="question", payload={}),
+        Card(type="question", payload={}),
+        Card(type="summary", payload={"text": "小结"}),
+    ]
+    minutes = estimate_stage_minutes(cards)
+    assert 8 <= minutes <= 20
 
 
 def test_help_gradient(client):

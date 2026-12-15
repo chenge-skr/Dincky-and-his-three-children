@@ -179,34 +179,36 @@ export default function Course() {
           </span>
         </h1>
         <p className="mt-1 text-xs text-slate-500">{plan.data!.budget_note}</p>
-        <div className="mt-3 grid grid-cols-5 gap-1.5">
+        <div className="mt-3 flex gap-1.5">
           <button
             onClick={() => navigate(`/courses/${id}/qc`)}
-            className="rounded-lg border border-slate-200 bg-white py-1.5 text-[10px] text-slate-600"
+            className="flex-1 rounded-lg border border-slate-200 bg-white py-1.5 text-[10px] text-slate-600"
           >
             质检
           </button>
-          <button
-            onClick={() => navigate(`/courses/${id}/derive`)}
-            className="rounded-lg border border-slate-200 bg-white py-1.5 text-[10px] text-slate-600"
-          >
-            推导
-          </button>
+          {course.data?.supports_derivation && (
+            <button
+              onClick={() => navigate(`/courses/${id}/derive`)}
+              className="flex-1 rounded-lg border border-slate-200 bg-white py-1.5 text-[10px] text-slate-600"
+            >
+              推导
+            </button>
+          )}
           <button
             onClick={() => navigate(`/courses/${id}/calibration`)}
-            className="rounded-lg border border-slate-200 bg-white py-1.5 text-[10px] text-slate-600"
+            className="flex-1 rounded-lg border border-slate-200 bg-white py-1.5 text-[10px] text-slate-600"
           >
             校准
           </button>
           <button
             onClick={() => share.mutate()}
-            className="rounded-lg border border-slate-200 bg-white py-1.5 text-[10px] text-slate-600"
+            className="flex-1 rounded-lg border border-slate-200 bg-white py-1.5 text-[10px] text-slate-600"
           >
             分享
           </button>
           <button
             onClick={() => makeHandoff.mutate()}
-            className="rounded-lg border border-slate-200 bg-white py-1.5 text-[10px] text-slate-600"
+            className="flex-1 rounded-lg border border-slate-200 bg-white py-1.5 text-[10px] text-slate-600"
           >
             接力
           </button>
@@ -335,17 +337,43 @@ export default function Course() {
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4">
-          <h2 className="text-sm font-medium text-slate-700">双语术语本</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-medium text-slate-700">双语术语本</h2>
+            {!!terms.data?.terms.length && (
+              <button
+                onClick={() => navigate(`/courses/${id}/terms`)}
+                className="text-[11px] text-slate-400 hover:text-slate-600"
+              >
+                查看全部
+              </button>
+            )}
+          </div>
+          {terms.data && (
+            <p className="mt-1 text-[11px] text-slate-400">
+              {terms.data.source === "uploads"
+                ? "来自你上传的资料"
+                : terms.data.source === "preset"
+                  ? "来自预置材料"
+                  : "来自课程资料"}
+              {terms.data.generated_by === "llm" ? " · 模型生成" : ""}
+            </p>
+          )}
           <div className="mt-3 space-y-2">
-            {terms.data?.map((t) => (
+            {terms.isLoading && (
+              <p className="text-[11px] text-slate-400">正在整理术语…</p>
+            )}
+            {terms.data?.terms.slice(0, 4).map((t) => (
               <div key={t.zh}>
                 <p className="text-xs text-slate-800">
                   {t.zh} <span className="text-slate-400">/</span>{" "}
-                  <span className="text-slate-500">{t.en}</span>
+                  <span className="text-slate-500">{t.en || "（暂无英文）"}</span>
                 </p>
                 {t.note && <p className="text-[10px] text-slate-400">{t.note}</p>}
               </div>
             ))}
+            {terms.data?.terms.length === 0 && (
+              <p className="text-[11px] text-slate-400">暂无术语，上传资料后会自动整理。</p>
+            )}
           </div>
         </section>
 
