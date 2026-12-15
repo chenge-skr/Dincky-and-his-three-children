@@ -1,0 +1,157 @@
+import type {
+  AskVideoResponse,
+  BuildInfo,
+  Calibration,
+  Debate,
+  DiffItem,
+  DerivationResult,
+  Course,
+  Coverage,
+  Cue,
+  Current,
+  EventResponse,
+  EvidenceItem,
+  IntakeResult,
+  Mastery,
+  MessageItem,
+  PackInfo,
+  Mode,
+  Plan,
+  QuestionBrief,
+  QaResponse,
+  ShareDoc,
+  ResourceItem,
+  StageSummary,
+  Stages,
+  SwapResult,
+  Term,
+  TraceItem,
+  TodayInfo,
+  UploadResult,
+  VideoItem,
+} from "./types";
+
+const BASE = "/api";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(BASE + path, {
+    headers: { "Content-Type": "application/json" },
+    ...init,
+  });
+  if (!res.ok) {
+    throw new Error(`${res.status} ${await res.text()}`);
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  createCourse: (body: {
+    pack_id: string;
+    subject: string;
+    goal_type: string;
+    mode: Mode;
+    deadline_days: number;
+    daily_minutes: number;
+  }) =>
+    request<Course>("/courses", { method: "POST", body: JSON.stringify(body) }),
+
+  parseIntake: (text: string) =>
+    request<IntakeResult>("/intake/parse", {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
+
+  course: (id: number) => request<Course>(`/courses/${id}`),
+  courses: () => request<Course[]>("/courses"),
+  build: (id: number) => request<BuildInfo>(`/courses/${id}/build`),
+  plan: (id: number) => request<Plan>(`/courses/${id}/plan`),
+  stages: (id: number) => request<Stages>(`/courses/${id}/stages`),
+  coverage: (id: number) => request<Coverage>(`/courses/${id}/coverage`),
+  mastery: (id: number) => request<Mastery>(`/courses/${id}/mastery`),
+  current: (id: number) => request<Current>(`/courses/${id}/current`),
+  summary: (id: number, stageId: number) =>
+    request<StageSummary>(`/courses/${id}/stages/${stageId}/summary`),
+
+  event: (
+    id: number,
+    body: {
+      type: "answer" | "help" | "skip" | "resume";
+      question_id?: number;
+      selected?: string;
+      help_level?: number;
+      playback_ms?: number;
+    },
+  ) => request<EventResponse>(`/courses/${id}/events`, { method: "POST", body: JSON.stringify(body) }),
+
+  videos: (courseId: number) =>
+    request<{ videos: VideoItem[] }>(`/courses/${courseId}/videos`).then((r) => r.videos),
+
+  cues: (resourceId: number) =>
+    request<{ cues: Cue[]; duration_ms: number | null }>(`/videos/${resourceId}/cues`),
+
+  askVideo: (courseId: number, body: { resource_id: number; t_ms: number; question: string }) =>
+    request<AskVideoResponse>(`/courses/${courseId}/videos/ask`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  resources: (courseId: number) =>
+    request<{ resources: ResourceItem[] }>(`/courses/${courseId}/resources`).then((r) => r.resources),
+
+  swapSource: (courseId: number, conceptCode: string) =>
+    request<SwapResult>(`/courses/${courseId}/coverage/${conceptCode}/swap`, { method: "POST" }),
+  today: (courseId: number) => request<TodayInfo>(`/courses/${courseId}/today`),
+  questions: (courseId: number) =>
+    request<{ questions: QuestionBrief[] }>(`/courses/${courseId}/questions`).then((r) => r.questions),
+  runDebate: (courseId: number, questionId?: number) =>
+    request<Debate>(`/courses/${courseId}/debates`, {
+      method: "POST",
+      body: JSON.stringify({ question_id: questionId ?? null }),
+    }),
+
+  checkDerivation: (courseId: number, questionId: number, steps: string[]) =>
+    request<DerivationResult>(`/courses/${courseId}/derivations`, {
+      method: "POST",
+      body: JSON.stringify({ question_id: questionId, steps }),
+    }),
+  calibration: (courseId: number) => request<Calibration>(`/courses/${courseId}/calibration`),
+  evidences: (courseId: number) =>
+    request<{ evidences: EvidenceItem[] }>(`/courses/${courseId}/evidences`).then((r) => r.evidences),
+  evidence: (courseId: number, evidenceId: number) =>
+    request<EvidenceItem>(`/courses/${courseId}/evidences/${evidenceId}`),
+  askQa: (courseId: number, question: string) =>
+    request<QaResponse>(`/courses/${courseId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ question }),
+    }),
+  messages: (courseId: number) =>
+    request<{ messages: MessageItem[] }>(`/courses/${courseId}/messages`).then((r) => r.messages),
+  packs: () => request<{ packs: PackInfo[] }>("/packs").then((r) => r.packs),
+  createShare: (courseId: number) =>
+    request<{ token: string; path: string }>(`/courses/${courseId}/shares`, { method: "POST" }),
+  share: (token: string) => request<ShareDoc>(`/shares/${token}`),
+  createHandoff: (courseId: number) =>
+    request<{ token: string; path: string; stage_id: number | null }>(
+      `/courses/${courseId}/handoff`,
+      { method: "POST" },
+    ),
+  handoff: (token: string) =>
+    request<{ course_id: number; stage_id: number | null; cursor: number }>(`/handoff/${token}`),
+  terms: (courseId: number) =>
+    request<{ terms: Term[] }>(`/courses/${courseId}/terms`).then((r) => r.terms),
+  diffs: (courseId: number) =>
+    request<{ diffs: DiffItem[] }>(`/courses/${courseId}/diffs`).then((r) => r.diffs),
+  traces: (courseId: number) =>
+    request<{ events: TraceItem[] }>(`/courses/${courseId}/traces`).then((r) => r.events),
+
+  upload: async (courseId: number, file: File): Promise<UploadResult> => {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch(`${BASE}/courses/${courseId}/resources/upload`, {
+      method: "POST",
+      body: form,
+    });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    return (await res.json()) as UploadResult;
+  },
+};

@@ -1,0 +1,515 @@
+"""请求/响应模型。"""
+
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+class CourseCreate(BaseModel):
+    pack_id: str = Field(default="", max_length=64)
+    subject: str = Field(default="概率论", max_length=64)
+    goal_type: str = Field(default="期末备考", max_length=32)
+    mode: str = Field(default="steady", pattern="^(fast|steady|deep)$")
+    deadline_days: int = Field(default=7, ge=1, le=60)
+    daily_minutes: int = Field(default=30, ge=5, le=240)
+
+
+class CourseOut(BaseModel):
+    id: int
+    subject: str
+    goal_type: str
+    mode: str
+    deadline_days: int
+    daily_minutes: int
+    pack_id: str
+    status: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class IntakeIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+
+
+class IntakeOut(BaseModel):
+    subject: str
+    goal_type: str
+    mode: str
+    deadline_days: int
+    daily_minutes: int
+    matched_pack: str | None = None
+    notes: list[str] = []
+    source: str = "rules"
+
+
+class ConceptPlan(BaseModel):
+    code: str
+    name: str
+    weight: float
+    minutes: int
+    selected: bool
+    prereq: list[str] = []
+
+
+class PlanOut(BaseModel):
+    course_id: int
+    mode: str
+    budget_minutes: int
+    usable_minutes: int
+    planned_minutes: int
+    est_days: int
+    daily_load: int
+    budget_note: str
+    concepts: list[ConceptPlan]
+    gaps: list[str]
+    reasons: list[str]
+
+
+class CardOut(BaseModel):
+    id: int
+    stage_id: int
+    order_index: int
+    type: str
+    payload: dict
+
+
+class CurrentOut(BaseModel):
+    stage_id: int | None
+    concept: str | None
+    card: CardOut | None
+    finished: bool
+    progress: dict
+
+
+class EventIn(BaseModel):
+    type: str = Field(pattern="^(answer|help|resume|skip)$")
+    question_id: int | None = None
+    selected: str | None = None
+    help_level: int = Field(default=0, ge=0, le=3)
+    playback_ms: int | None = None
+
+
+class EventOut(BaseModel):
+    correct: bool | None = None
+    error_cause: str | None = None
+    remedy: dict | None = None
+    inserted: list[CardOut] = []
+    next_card: CardOut | None = None
+    mastery: dict | None = None
+    help: dict | None = None
+    independent: bool | None = None
+    descent: dict | None = None
+    today: dict | None = None
+    ability: dict | None = None
+
+
+class StageItem(BaseModel):
+    stage_id: int
+    order: int
+    concept_code: str
+    concept_name: str
+    est_minutes: int
+    status: str  # done / current / locked
+    total_cards: int
+    done_cards: int
+    accuracy: float | None = None
+    needs_retest: bool = False
+
+
+class StagesOut(BaseModel):
+    course_id: int
+    cursor: int
+    stages: list[StageItem]
+
+
+class StageSummaryOut(BaseModel):
+    stage_id: int
+    concept_code: str
+    concept_name: str
+    accuracy: float | None = None
+    evidence_count: int
+    dimensions: dict
+    next_stage_id: int | None = None
+
+
+class CueOut(BaseModel):
+    id: int
+    t_start: int
+    t_end: int
+    text: str
+
+
+class VideoOut(BaseModel):
+    resource_id: int
+    title: str
+    duration_ms: int | None = None
+    cue_count: int
+    src: str = ""
+
+
+class VideosOut(BaseModel):
+    course_id: int
+    videos: list[VideoOut]
+
+
+class CuesOut(BaseModel):
+    resource_id: int
+    duration_ms: int | None = None
+    cues: list[CueOut]
+
+
+class AskVideoIn(BaseModel):
+    resource_id: int
+    t_ms: int = Field(ge=0)
+    question: str = Field(min_length=1, max_length=200)
+    bbox: list[float] | None = None
+
+
+class Citation(BaseModel):
+    kind: str  # frame / cue
+    t_start: int
+    t_end: int
+    text: str
+    evidence_id: int | None = None
+
+
+class AskVideoOut(BaseModel):
+    mode: str  # preset / model
+    declined: bool
+    answer: str
+    citations: list[Citation]
+
+
+class ResourceOut(BaseModel):
+    id: int
+    kind: str
+    title: str
+    evidences: int = 0
+
+
+class ResourcesOut(BaseModel):
+    course_id: int
+    resources: list[ResourceOut]
+
+
+class UploadOut(BaseModel):
+    resource: ResourceOut
+    evidences: int
+    matched: dict[str, int]
+    unmatched: int
+    concepts_created: int = 0
+
+
+class ConceptOut(BaseModel):
+    code: str
+    name: str
+    weight: float
+    minutes: int
+    evidence_count: int = 0
+
+
+class ConceptsOut(BaseModel):
+    course_id: int
+    concepts: list[ConceptOut]
+
+
+class TraceEvent(BaseModel):
+    id: int
+    agent: str
+    phase: str
+    message: str
+    payload: dict
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class TracesOut(BaseModel):
+    course_id: int
+    events: list[TraceEvent]
+
+
+class DiffOut(BaseModel):
+    concept_name: str
+    field: str
+    values: list = []
+    sources: list = []
+
+
+class DiffsOut(BaseModel):
+    course_id: int
+    diffs: list[DiffOut]
+
+
+class SearchBuildOut(BaseModel):
+    status: str
+    concepts: int
+    sources: int
+    diffs: int
+
+
+class BuildStep(BaseModel):
+    key: str
+    label: str
+    detail: str
+    ms: int
+
+
+class BuildOut(BaseModel):
+    course_id: int
+    status: str
+    steps: list[BuildStep]
+    first_stage_id: int | None = None
+    ready: bool
+
+
+class SwapOut(BaseModel):
+    course_id: int
+    concept_code: str
+    status: str  # swapped / no_alternative
+    title: str | None = None
+
+
+class TodayOut(BaseModel):
+    day: str
+    used_minutes: int
+    daily_minutes: int
+    remaining_minutes: int
+    cards_done: int
+    exhausted: bool
+
+
+class DebateIn(BaseModel):
+    question_id: int | None = None
+
+
+class DebateOut(BaseModel):
+    id: int
+    question_id: int
+    question: str
+    answer: str
+    rounds: list
+    verdict: dict
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class QuestionBrief(BaseModel):
+    id: int
+    concept_code: str
+    concept_name: str
+    stem: str
+    has_derivation: bool = False
+
+
+class QuestionsOut(BaseModel):
+    course_id: int
+    questions: list[QuestionBrief]
+
+
+class DerivationIn(BaseModel):
+    question_id: int
+    steps: list[str] = Field(default_factory=list)
+
+
+class DerivationStepOut(BaseModel):
+    index: int
+    text: str
+    ok: bool
+    status: str
+    detail: str = ""
+
+
+class CounterfactualOut(BaseModel):
+    available: bool
+    fixed_step: str | None = None
+    remaining_bad: list[int] = []
+    still_ok: bool = False
+
+
+class DerivationOut(BaseModel):
+    question_id: int
+    supported: bool = True
+    steps: list[DerivationStepOut] = []
+    first_bad_index: int | None = None
+    verdict: str | None = None
+    counterfactual: CounterfactualOut | None = None
+    detail: str | None = None
+
+
+class ItemOut(BaseModel):
+    question_id: int
+    stem: str
+    concept_code: str
+    a: float
+    b: float
+    prior_b: float
+    attempts: int
+    correct_count: int
+    accuracy: float | None = None
+    needs_rework: bool
+    info: float
+
+
+class Recommendation(BaseModel):
+    stage_id: int | None = None
+    concept_code: str | None = None
+    concept_name: str | None = None
+    info: float | None = None
+    reason: str | None = None
+
+
+class CalibrationOut(BaseModel):
+    course_id: int
+    theta: float
+    rework_count: int
+    items: list[ItemOut]
+    recommendation: Recommendation | None = None
+
+
+class EvidenceOut(BaseModel):
+    id: int
+    concept_code: str
+    page: int | None = None
+    bbox: list[float] | None = None
+    text: str
+    image_url: str | None = None
+    page_w: float | None = None
+    page_h: float | None = None
+    locator: dict = {}
+    resource_title: str | None = None
+    resource_url: str | None = None
+
+
+class EvidencesOut(BaseModel):
+    course_id: int
+    evidences: list[EvidenceOut]
+
+
+class QuestionIn(BaseModel):
+    question: str = Field(min_length=1, max_length=300)
+
+
+class QaCitation(BaseModel):
+    evidence_id: int
+    kind: str
+    page: int | None = None
+    t_start: int | None = None
+    text: str
+    image_url: str | None = None
+    locator: dict = {}
+    source_url: str | None = None
+    source_title: str | None = None
+
+
+class QaOut(BaseModel):
+    question: str
+    answer: str
+    declined: bool
+    mode: str
+    citations: list[QaCitation]
+    concept_code: str | None = None
+
+
+class MessageOut(BaseModel):
+    id: int
+    role: str
+    content: str
+    meta: dict
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class MessagesOut(BaseModel):
+    course_id: int
+    messages: list[MessageOut]
+
+
+class PackOut(BaseModel):
+    id: str
+    subject: str
+    goal_type: str
+    concepts: int
+
+
+class PacksOut(BaseModel):
+    packs: list[PackOut]
+
+
+class TermOut(BaseModel):
+    zh: str
+    en: str
+    note: str = ""
+
+
+class TermsOut(BaseModel):
+    course_id: int
+    terms: list[TermOut]
+
+
+class ShareStage(BaseModel):
+    stage_id: int
+    concept_name: str
+    status: str
+    done_cards: int
+    total_cards: int
+    accuracy: float | None = None
+
+
+class ShareEvidence(BaseModel):
+    page: int | None = None
+    text: str
+
+
+class ShareOut(BaseModel):
+    token: str
+    course_id: int
+    subject: str
+    goal_type: str
+    mode: str
+    budget_note: str
+    stages: list[ShareStage]
+    mastery: dict
+    coverage: list[dict]
+    evidences: list[ShareEvidence]
+
+
+class ShareCreateOut(BaseModel):
+    token: str
+    path: str
+
+
+class HandoffCreateOut(BaseModel):
+    token: str
+    path: str
+    stage_id: int | None = None
+
+
+class HandoffStateOut(BaseModel):
+    course_id: int
+    stage_id: int | None = None
+    cursor: int
+
+
+class CoverageRow(BaseModel):
+    code: str
+    name: str
+    status: str
+    materials: list[str]
+    gap_reason: str | None = None
+    gap_signals: int = 0
+
+
+class CoverageOut(BaseModel):
+    course_id: int
+    rows: list[CoverageRow]
+    gap_count: int
+
+
+class MasteryOut(BaseModel):
+    course_id: int
+    dimensions: dict[str, dict]
+    updated_at: datetime | None = None

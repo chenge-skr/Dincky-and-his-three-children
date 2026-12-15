@@ -1,0 +1,13 @@
+{
+  "name": "AI 学习生产力",
+  "short_name": "学习通道",
+  "description": "把个人资料编译成可学、可测、可追溯的短课",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

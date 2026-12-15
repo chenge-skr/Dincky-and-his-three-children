@@ -1,0 +1,296 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from ..core.db import get_db
+from ..models.entities import (
+    Card,
+    Concept,
+    ConceptEdge,
+    Course,
+    MasterySnapshot,
+    Message,
+    Question,
+    Stage,
+    StudyState,
+)
+from ..schemas import EventIn, EventOut
+from ..services.cards import card_to_dict
+from ..services.catalog import DIMENSIONS
+from ..services import calibration
+from ..services.progress import add_activity, payload as today_payload
+from ..services.scoring import consecutive_wrong, mastery_for, record_attempt
+
+router = APIRouter()
+
+REMEDIES = {
+    "confuse_conditional_with_joint": {
+        "title": "先分清条件概率与联合概率",
+        "text": "P(B|A) 是“在 A 已发生的前提下 B 发生”，P(A∩B) 是“两者同时发生”。前者是比值，后者是乘积的结果。",
+        "target": "cond_prob",
+    },
+    "add_instead_of_multiply": {
+        "title": "沿分支相乘，而不是相加",
+        "text": "在树状图上，从根走到某个叶子要经过若干分支，概率是各分支条件概率相乘；只有互斥分支合并时才相加。",
+        "target": "cond_prob",
+    },
+    "only_one_branch": {
+        "title": "漏掉一条到达 B 的路径",
+        "text": "全概率要把所有互斥且覆盖的路径都算上。先数清有几条分支能到 B，再逐条相乘后相加。",
+        "target": "total_prob",
+    },
+    "numerator_only": {
+        "title": "贝叶斯要除以分母",
+        "text": "P(A|B) = P(B|A)P(A) / P(B)。分子只是一条路径，分母是全部路径之和。",
+        "target": "bayes",
+    },
+}
+
+HELP_TITLES = {1: "一点提示", 2: "分步引导", 3: "完整讲解"}
+
+
+def _help_content(question: Question, level: int) -> str:
+    hint = (question.hints or {}).get(str(level))
+    if isinstance(hint, list):
+        return "\n".join(f"{i + 1}. {step}" for i, step in enumerate(hint))
+    if isinstance(hint, str) and hint.strip():
+        return hint
+    return (
+        f"先把题干里的已知条件写成符号，再判断要求的是条件概率、联合概率还是后验概率。"
+        f"这道题属于「{question.concept_code}」这一知识点。"
+    )
+
+
+@router.post("/courses/{course_id}/events", response_model=EventOut)
+def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
+    course = db.get(Course, course_id)
+    if not course:
+        raise HTTPException(404, "课程不存在")
+
+    state = db.get(StudyState, course_id)
+    if not state:
+        state = StudyState(course_id=course_id, cursor=0)
+        db.add(state)
+        db.flush()
+
+    if body.type != "answer":
+        if body.playback_ms is not None:
+            state.playback_ms = body.playback_ms
+        if body.type == "skip":
+            nxt = (
+                db.query(Card)
+                .filter(Card.course_id == course_id, Card.order_index >= state.cursor)
+                .order_by(Card.order_index)
+                .first()
+            )
+            if nxt:
+                state.cursor = nxt.order_index + 1
+            state.pending_help_level = 0
+            day_row = add_activity(db, course_id)
+            db.commit()
+            return EventOut(today=today_payload(course, day_row))
+
+        # help：三级帮助梯度，级别取本次与历史的最大值
+        if body.type == "help":
+            if body.question_id is None:
+                raise HTTPException(422, "缺少 question_id")
+            question = db.get(Question, body.question_id)
+            if not question or question.course_id != course_id:
+                raise HTTPException(404, "题目不存在")
+            level = max(1, min(3, body.help_level or 1))
+            content = _help_content(question, level)
+            state.pending_help_level = max(state.pending_help_level, level)
+            db.add(
+                Message(
+                    course_id=course_id,
+                    role="assistant",
+                    content=content,
+                    meta={
+                        "kind": "help",
+                        "level": level,
+                        "question_id": question.id,
+                    },
+                )
+            )
+            db.commit()
+            return EventOut(
+                help={"level": level, "title": HELP_TITLES[level], "content": content},
+                mastery=mastery_for(db, course_id, DIMENSIONS),
+            )
+
+        db.commit()
+        return EventOut()
+
+    if body.question_id is None or body.selected is None:
+        raise HTTPException(422, "缺少 question_id 或 selected")
+
+    question = db.get(Question, body.question_id)
+    if not question or question.course_id != course_id:
+        raise HTTPException(404, "题目不存在")
+
+    effective_help = max(body.help_level, state.pending_help_level)
+    _, correct, cause = record_attempt(
+        db, course_id, question, body.selected, effective_help
+    )
+    ability_update = calibration.update(db, course_id, question, correct)
+    state.pending_help_level = 0
+    current = (
+        db.query(Card)
+        .filter(Card.course_id == course_id, Card.order_index >= state.cursor)
+        .order_by(Card.order_index)
+        .first()
+    )
+
+    inserted: list[Card] = []
+    remedy = None
+    descent = None
+    base = current.order_index if current else state.cursor
+
+    if not correct:
+        wrong_rounds = consecutive_wrong(db, course_id, question.concept_code)
+        prereq_edge = (
+            db.query(ConceptEdge)
+            .filter_by(course_id=course_id, dst=question.concept_code)
+            .first()
+        )
+        stage = db.get(Stage, current.stage_id) if current else None
+
+        db.query(Card).filter(
+            Card.course_id == course_id, Card.order_index > base
+        ).update({Card.order_index: Card.order_index + 2}, synchronize_session=False)
+
+        if wrong_rounds >= 2 and prereq_edge:
+            # 连续两轮没过：退到更小的前置知识点，原关标“待复测”
+            pre_concept = (
+                db.query(Concept)
+                .filter_by(course_id=course_id, code=prereq_edge.src)
+                .first()
+            )
+            pre_stage = (
+                db.query(Stage).filter_by(course_id=course_id, concept_id=pre_concept.id).first()
+                if pre_concept
+                else None
+            )
+            lecture_text = ""
+            if pre_stage:
+                lecture = (
+                    db.query(Card)
+                    .filter_by(course_id=course_id, stage_id=pre_stage.id, type="lecture")
+                    .first()
+                )
+                if lecture:
+                    lecture_text = (lecture.payload or {}).get("text", "")
+            title = f"建议先补：{pre_concept.name if pre_concept else prereq_edge.src}"
+            text = lecture_text or "先回到更小的知识点，把定义和最基础的用法过一遍，再回来做这道题。"
+            c1 = Card(
+                course_id=course_id,
+                stage_id=current.stage_id if current else 1,
+                order_index=base + 1,
+                type="prereq",
+                payload={
+                    "title": title,
+                    "text": text,
+                    "concept": prereq_edge.src,
+                    "target": prereq_edge.src,
+                },
+            )
+            db.add(c1)
+            inserted.append(c1)
+            c2 = Card(
+                course_id=course_id,
+                stage_id=current.stage_id if current else 1,
+                order_index=base + 2,
+                type="question",
+                payload={
+                    "question_code": question.code,
+                    "concept": question.concept_code,
+                    "needs_retest": True,
+                },
+            )
+            db.add(c2)
+            inserted.append(c2)
+            if stage:
+                stage.status = "needs_retest"
+            descent = {
+                "from": question.concept_code,
+                "to": prereq_edge.src,
+                "title": title,
+            }
+        else:
+            remedy = REMEDIES.get(
+                cause or "",
+                {
+                    "title": "再检查一遍",
+                    "text": "先把已知条件写成符号，再判断要求的是条件概率还是联合概率。",
+                    "target": question.concept_code,
+                },
+            )
+            c1 = Card(
+                course_id=course_id,
+                stage_id=current.stage_id if current else 1,
+                order_index=base + 1,
+                type="remedy",
+                payload={
+                    "title": remedy["title"],
+                    "text": remedy["text"],
+                    "concept": remedy["target"],
+                },
+            )
+            db.add(c1)
+            inserted.append(c1)
+
+            theta_now = calibration.ensure_ability(db, course_id).theta
+            alt = calibration.pick_question(
+                db, course_id, question.concept_code, question.id, theta_now
+            )
+            if alt:
+                c2 = Card(
+                    course_id=course_id,
+                    stage_id=current.stage_id if current else 1,
+                    order_index=base + 2,
+                    type="question",
+                    payload={
+                        "question_code": alt.code,
+                        "concept": alt.concept_code,
+                        "retest_of": question.code,
+                    },
+                )
+                db.add(c2)
+                inserted.append(c2)
+        state.cursor = base + 1
+    else:
+        if current:
+            stage = db.get(Stage, current.stage_id)
+            if stage and stage.status == "needs_retest":
+                stage.status = "ready"
+        state.cursor = base + 1
+
+    day_row = add_activity(db, course_id)
+    db.commit()
+
+    mastery = mastery_for(db, course_id, DIMENSIONS)
+    db.add(
+        MasterySnapshot(
+            course_id=course_id,
+            payload={"dimensions": mastery, "cursor": state.cursor, "question_id": question.id},
+        )
+    )
+    db.commit()
+
+    nxt = (
+        db.query(Card)
+        .filter(Card.course_id == course_id, Card.order_index >= state.cursor)
+        .order_by(Card.order_index)
+        .first()
+    )
+    return EventOut(
+        correct=correct,
+        error_cause=cause,
+        remedy=remedy,
+        inserted=[card_to_dict(db, c) for c in inserted],
+        next_card=card_to_dict(db, nxt) if nxt else None,
+        mastery=mastery,
+        independent=effective_help == 0,
+        descent=descent,
+        today=today_payload(course, day_row),
+        ability=ability_update,
+    )

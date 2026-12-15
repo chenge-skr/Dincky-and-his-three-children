@@ -1,0 +1,131 @@
+{
+  "pack_id": "assembly-v1",
+  "subject": "汇编语言",
+  "goal_type": "期末备考",
+  "resource": {
+    "title": "汇编语言复习讲义（预置课包·人工校订）",
+    "url": "",
+    "evidences": [
+      {
+        "concept": "addressing",
+        "page": 1,
+        "bbox": [72, 180, 523, 290],
+        "text": "寻址方式决定指令如何取得操作数：立即寻址的操作数就是指令中的常数；寄存器寻址的操作数在寄存器中；直接寻址给出内存地址；寄存器间接寻址用寄存器内容作地址，例如 MOV AX,[BX]。"
+      },
+      {
+        "concept": "flags",
+        "page": 2,
+        "bbox": [72, 180, 523, 290],
+        "text": "标志寄存器中：ZF 为 1 表示运算结果为 0；CF 记录无符号加法最高位进位；SF 是结果的符号位；OF 表示有符号运算溢出。"
+      }
+    ]
+  },
+  "concepts": [
+    {
+      "code": "addressing",
+      "name": "寻址方式",
+      "weight": 0.5,
+      "minutes": 12,
+      "prereq": [],
+      "keywords": ["寻址", "立即寻址", "寄存器寻址", "直接寻址", "间接寻址", "[BX]", "MOV"]
+    },
+    {
+      "code": "flags",
+      "name": "标志寄存器",
+      "weight": 0.5,
+      "minutes": 10,
+      "prereq": ["addressing"],
+      "keywords": ["标志", "ZF", "CF", "SF", "OF", "溢出", "进位"]
+    }
+  ],
+  "cards": {
+    "addressing": [
+      ["goal", "能判断指令中操作数属于哪种寻址方式。"],
+      ["lecture", "看操作数的写法：写常数是立即寻址；写寄存器名是寄存器寻址；方括号里是内存地址。方括号里写寄存器，如 [BX]，是寄存器间接寻址。"],
+      ["example", "MOV AX, 1234H 源操作数是立即数；MOV AX, BX 是寄存器寻址；MOV AX, [BX] 是寄存器间接寻址。"]
+    ],
+    "flags": [
+      ["goal", "能说出 ZF/CF/SF/OF 各自记录什么。"],
+      ["lecture", "ZF 记零、CF 记无符号进位、SF 记符号、OF 记有符号溢出。四条各管一件事，不要混。"],
+      ["example", "两个同号数相加，结果符号却相反，说明发生了有符号溢出，OF=1。"]
+    ]
+  },
+  "question_counts": {"fast": 1, "steady": 2, "deep": 2},
+  "terms": [
+    {"zh": "寻址方式", "en": "addressing mode", "note": "指令如何取得操作数"},
+    {"zh": "立即寻址", "en": "immediate addressing", "note": "操作数是常数"},
+    {"zh": "寄存器间接寻址", "en": "register indirect addressing", "note": "MOV AX,[BX]"},
+    {"zh": "标志寄存器", "en": "flags register", "note": "ZF/CF/SF/OF"},
+    {"zh": "溢出", "en": "overflow", "note": "有符号结果超出表示范围，OF=1"}
+  ],
+  "questions": [
+    {
+      "id": "q_addr_1",
+      "concept": "addressing",
+      "dimension": "概念辨析",
+      "difficulty_prior": 2,
+      "stem": "指令 MOV AX, [BX] 中的源操作数属于哪种寻址方式？",
+      "options": [
+        {"id": "a", "text": "寄存器间接寻址", "correct": true},
+        {"id": "b", "text": "寄存器寻址", "error_cause": "confuse_register_addressing"},
+        {"id": "c", "text": "直接寻址", "error_cause": "confuse_direct_addressing"}
+      ],
+      "hints": {
+        "1": "先看方括号：有方括号说明要访问内存。",
+        "2": ["方括号里的 BX 是寄存器。", "用寄存器的内容作为内存地址。", "这种叫寄存器间接寻址。"],
+        "3": "MOV AX,[BX] 的源操作数用 BX 的内容作地址访问内存，是寄存器间接寻址；写成 MOV AX,BX 才是寄存器寻址。"
+      }
+    },
+    {
+      "id": "q_addr_2",
+      "concept": "addressing",
+      "dimension": "概念辨析",
+      "difficulty_prior": 2,
+      "stem": "MOV AX, 1234H 中的源操作数是？",
+      "options": [
+        {"id": "a", "text": "立即数 1234H", "correct": true},
+        {"id": "b", "text": "寄存器内容", "error_cause": "confuse_register_addressing"},
+        {"id": "c", "text": "内存单元内容", "error_cause": "confuse_direct_addressing"}
+      ],
+      "hints": {
+        "1": "没有方括号，也没有寄存器名。",
+        "2": ["1234H 是一个常数。", "常数直接写在指令里。", "这叫立即寻址。"],
+        "3": "1234H 直接出现在指令中，是立即数，属于立即寻址。"
+      }
+    },
+    {
+      "id": "q_flags_1",
+      "concept": "flags",
+      "dimension": "概念辨析",
+      "difficulty_prior": 2,
+      "stem": "运算结果为零时，标志寄存器中哪个位置 1？",
+      "options": [
+        {"id": "a", "text": "ZF", "correct": true},
+        {"id": "b", "text": "CF", "error_cause": "confuse_cf_zf"},
+        {"id": "c", "text": "SF", "error_cause": "confuse_sf_zf"}
+      ],
+      "hints": {
+        "1": "四个标志各记一件事：零、进位、符号、溢出。",
+        "2": ["ZF 的 Z 来自 zero。", "结果为 0 时 ZF=1。", "选 ZF。"],
+        "3": "ZF 在结果为 0 时置 1；CF 记进位，SF 记符号位。"
+      }
+    },
+    {
+      "id": "q_flags_2",
+      "concept": "flags",
+      "dimension": "迁移应用",
+      "difficulty_prior": 3,
+      "stem": "两个同号数相加，结果符号却相反，说明发生了什么？",
+      "options": [
+        {"id": "a", "text": "有符号溢出，OF=1", "correct": true},
+        {"id": "b", "text": "无符号进位，CF=1", "error_cause": "confuse_cf_of"},
+        {"id": "c", "text": "结果为负，SF=1", "error_cause": "confuse_sf_of"}
+      ],
+      "hints": {
+        "1": "同号相加结果变号，这是有符号数超出了表示范围。",
+        "2": ["溢出标志 OF 专管有符号溢出。", "CF 管的是无符号进位。", "所以选 OF=1。"],
+        "3": "同号数相加结果符号相反，是有符号溢出，OF=1。"
+      }
+    }
+  ]
+}

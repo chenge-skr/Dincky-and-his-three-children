@@ -1,0 +1,430 @@
+export type Mode = "fast" | "steady" | "deep";
+
+export interface Course {
+  id: number;
+  subject: string;
+  goal_type: string;
+  mode: Mode;
+  deadline_days: number;
+  daily_minutes: number;
+  status: string;
+}
+
+export interface IntakeResult {
+  subject: string;
+  goal_type: string;
+  mode: Mode;
+  deadline_days: number;
+  daily_minutes: number;
+  matched_pack: string | null;
+  notes: string[];
+  source: string;
+}
+
+export interface PlanConcept {
+  code: string;
+  name: string;
+  weight: number;
+  minutes: number;
+  selected: boolean;
+  prereq: string[];
+}
+
+export interface Plan {
+  course_id: number;
+  mode: Mode;
+  budget_minutes: number;
+  usable_minutes: number;
+  planned_minutes: number;
+  est_days: number;
+  daily_load: number;
+  budget_note: string;
+  concepts: PlanConcept[];
+  gaps: string[];
+  reasons: string[];
+}
+
+export interface StageItem {
+  stage_id: number;
+  order: number;
+  concept_code: string;
+  concept_name: string;
+  est_minutes: number;
+  status: "done" | "current" | "locked";
+  total_cards: number;
+  done_cards: number;
+  accuracy: number | null;
+  needs_retest: boolean;
+}
+
+export interface Stages {
+  course_id: number;
+  cursor: number;
+  stages: StageItem[];
+}
+
+export interface CoverageRow {
+  code: string;
+  name: string;
+  status: "ready" | "preparing" | "gap";
+  materials: string[];
+  gap_reason: string | null;
+  gap_signals: number;
+}
+
+export interface Coverage {
+  course_id: number;
+  rows: CoverageRow[];
+  gap_count: number;
+}
+
+export interface Dimension {
+  score: number | null;
+  samples: number;
+  tested: boolean;
+}
+
+export interface Mastery {
+  course_id: number;
+  dimensions: Record<string, Dimension>;
+}
+
+export interface Option {
+  id: string;
+  text: string;
+  correct?: boolean;
+}
+
+export interface CardPayload {
+  text?: string;
+  title?: string;
+  concept?: string;
+  question_code?: string;
+  question_id?: number;
+  stem?: string;
+  options?: Option[];
+  dimension?: string;
+  concept_code?: string;
+  retest_of?: string;
+  resource_id?: number;
+  start_ms?: number;
+  end_ms?: number;
+  src?: string;
+  citations?: { evidence_id: number | null; page: number | null; bbox: number[] | null; quote: string }[];
+}
+
+export interface Card {
+  id: number;
+  stage_id: number;
+  order_index: number;
+  type: "goal" | "lecture" | "example" | "video" | "question" | "remedy" | "summary";
+  payload: CardPayload;
+}
+
+export interface Current {
+  stage_id: number | null;
+  concept: string | null;
+  card: Card | null;
+  finished: boolean;
+  progress: { cursor: number; total: number };
+}
+
+export interface Remedy {
+  title: string;
+  text: string;
+  target: string;
+}
+
+export interface EventResponse {
+  correct: boolean | null;
+  error_cause: string | null;
+  remedy: Remedy | null;
+  inserted: Card[];
+  next_card: Card | null;
+  mastery: Record<string, Dimension> | null;
+  help: { level: number; title: string; content: string } | null;
+  independent: boolean | null;
+  descent: { from: string; to: string; title: string } | null;
+  ability: {
+    theta_before: number;
+    theta_after: number;
+    difficulty_before: number;
+    difficulty_after: number;
+    expected: number;
+    needs_rework: boolean;
+  } | null;
+}
+
+export interface StageSummary {
+  stage_id: number;
+  concept_code: string;
+  concept_name: string;
+  accuracy: number | null;
+  evidence_count: number;
+  dimensions: Record<string, Dimension>;
+  next_stage_id: number | null;
+}
+
+export interface VideoItem {
+  resource_id: number;
+  title: string;
+  duration_ms: number | null;
+  cue_count: number;
+  src: string;
+}
+
+export interface Cue {
+  id: number;
+  t_start: number;
+  t_end: number;
+  text: string;
+}
+
+export interface Citation {
+  kind: "frame" | "cue";
+  t_start: number;
+  t_end: number;
+  text: string;
+  evidence_id?: number | null;
+}
+
+export interface AskVideoResponse {
+  mode: "preset" | "model";
+  declined: boolean;
+  answer: string;
+  citations: Citation[];
+}
+
+export interface ResourceItem {
+  id: number;
+  kind: string;
+  title: string;
+  evidences: number;
+}
+
+export interface UploadResult {
+  resource: ResourceItem;
+  evidences: number;
+  matched: Record<string, number>;
+  unmatched: number;
+  concepts_created: number;
+}
+
+export interface BuildStep {
+  key: string;
+  label: string;
+  detail: string;
+  ms: number;
+}
+
+export interface BuildInfo {
+  course_id: number;
+  status: string;
+  steps: BuildStep[];
+  first_stage_id: number | null;
+  ready: boolean;
+}
+
+export interface SwapResult {
+  course_id: number;
+  concept_code: string;
+  status: string;
+  title: string | null;
+}
+
+export interface TodayInfo {
+  day: string;
+  used_minutes: number;
+  daily_minutes: number;
+  remaining_minutes: number;
+  cards_done: number;
+  exhausted: boolean;
+}
+
+export interface QuestionBrief {
+  id: number;
+  concept_code: string;
+  concept_name: string;
+  stem: string;
+  has_derivation: boolean;
+}
+
+export interface DebateArgument {
+  side: "pro" | "con";
+  text: string;
+  cites: number[];
+  quotes: string[];
+  support?: number | null;
+}
+
+export interface DebateRound {
+  round: number;
+  arguments: DebateArgument[];
+}
+
+export interface DebateDefect {
+  type: string;
+  side?: string;
+  detail?: string;
+  quote?: string;
+}
+
+export interface Debate {
+  id: number;
+  question_id: number;
+  question: string;
+  answer: string;
+  rounds: DebateRound[];
+  verdict: {
+    decision: "pass" | "repair" | "reject" | "inconclusive" | string;
+    defects: DebateDefect[];
+    rule_score: number;
+    swap_consistent: boolean;
+    reason?: string;
+    pro_verified?: boolean;
+    con_verified?: boolean;
+  };
+  created_at: string;
+}
+
+export interface DerivationStep {
+  index: number;
+  text: string;
+  ok: boolean;
+  status: string;
+  detail: string;
+}
+
+export interface DerivationResult {
+  question_id: number;
+  supported: boolean;
+  steps: DerivationStep[];
+  first_bad_index: number | null;
+  verdict: string | null;
+  counterfactual: {
+    available: boolean;
+    fixed_step: string | null;
+    remaining_bad: number[];
+    still_ok: boolean;
+  } | null;
+  detail: string | null;
+}
+
+export interface ItemInfo {
+  question_id: number;
+  stem: string;
+  concept_code: string;
+  a: number;
+  b: number;
+  prior_b: number;
+  attempts: number;
+  correct_count: number;
+  accuracy: number | null;
+  needs_rework: boolean;
+  info: number;
+}
+
+export interface Calibration {
+  course_id: number;
+  theta: number;
+  rework_count: number;
+  items: ItemInfo[];
+  recommendation: {
+    stage_id: number | null;
+    concept_code: string | null;
+    concept_name: string | null;
+    info: number | null;
+    reason: string | null;
+  } | null;
+}
+
+export interface EvidenceItem {
+  id: number;
+  concept_code: string;
+  page: number | null;
+  bbox: number[] | null;
+  text: string;
+  image_url: string | null;
+  page_w: number | null;
+  page_h: number | null;
+  locator?: { kind?: string; url?: string; title?: string; quote?: string } & Record<string, unknown>;
+  resource_title?: string | null;
+  resource_url?: string | null;
+}
+
+export interface QaCitation {
+  evidence_id: number;
+  kind: string;
+  page: number | null;
+  t_start: number | null;
+  text: string;
+  image_url: string | null;
+}
+
+export interface QaResponse {
+  question: string;
+  answer: string;
+  declined: boolean;
+  mode: string;
+  citations: QaCitation[];
+  concept_code: string | null;
+}
+
+export interface MessageItem {
+  id: number;
+  role: string;
+  content: string;
+  meta: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface PackInfo {
+  id: string;
+  subject: string;
+  goal_type: string;
+  concepts: number;
+}
+
+export interface ShareStage {
+  stage_id: number;
+  concept_name: string;
+  status: string;
+  done_cards: number;
+  total_cards: number;
+  accuracy: number | null;
+}
+
+export interface ShareDoc {
+  token: string;
+  course_id: number;
+  subject: string;
+  goal_type: string;
+  mode: string;
+  budget_note: string;
+  stages: ShareStage[];
+  mastery: Record<string, Dimension>;
+  coverage: { code: string; name: string; status: string; materials: string[] }[];
+  evidences: { page: number | null; text: string }[];
+}
+
+export interface Term {
+  zh: string;
+  en: string;
+  note: string;
+}
+
+export interface DiffItem {
+  concept_name: string;
+  field: string;
+  values: string[];
+  sources: string[];
+}
+
+export interface TraceItem {
+  id: number;
+  agent: string;
+  phase: string;
+  message: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}

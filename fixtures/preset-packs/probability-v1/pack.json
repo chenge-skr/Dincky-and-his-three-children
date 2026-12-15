@@ -1,0 +1,312 @@
+{
+  "pack_id": "probability-v1",
+  "subject": "概率论",
+  "goal_type": "期末备考",
+  "resource": {
+    "title": "概率论期末冲刺讲义（预置课包·人工校订）",
+    "url": "",
+    "evidences": [
+      {
+        "concept": "cond_prob",
+        "page": 2,
+        "bbox": [72, 180, 523, 260],
+        "text": "条件概率定义为 P(B|A)=P(A∩B)/P(A)，要求 P(A)>0。它表示在 A 已发生的条件下 B 发生的概率。"
+      },
+      {
+        "concept": "cond_prob",
+        "page": 2,
+        "bbox": [72, 300, 523, 380],
+        "text": "由定义可得乘法公式 P(A∩B)=P(A)P(B|A)，这是沿分支相乘的依据。"
+      },
+      {
+        "concept": "total_prob",
+        "page": 3,
+        "bbox": [72, 160, 523, 300],
+        "text": "全概率公式：若 B1,B2 互斥且覆盖样本空间，则 P(A)=P(B1)P(A|B1)+P(B2)P(A|B2)。"
+      },
+      {
+        "concept": "bayes",
+        "page": 4,
+        "bbox": [72, 150, 523, 320],
+        "text": "贝叶斯公式：P(B1|A)=P(B1)P(A|B1)/P(A)，分母用全概率展开，是全部路径之和。"
+      },
+      {
+        "concept": "independence",
+        "page": 5,
+        "bbox": [72, 140, 523, 280],
+        "text": "若 P(A∩B)=P(A)P(B)，则称 A 与 B 相互独立；独立不等于互斥。",
+        "gap": true
+      }
+    ]
+  },
+  "alternatives": {
+    "independence": [
+      {
+        "title": "概率论补充资料：独立性与互斥（本地候选池）",
+        "kind": "web",
+        "url": "",
+        "license": "preset-alt",
+        "page": 1,
+        "text": "独立性的判据是 P(AB)=P(A)P(B)；互斥指 P(AB)=0。两者概率都非零时，互斥一定不独立。"
+      }
+    ]
+  },
+  "terms": [
+    {"zh": "条件概率", "en": "conditional probability", "note": "P(B|A)=P(A∩B)/P(A)"},
+    {"zh": "联合概率", "en": "joint probability", "note": "P(A∩B)，两者同时发生"},
+    {"zh": "全概率公式", "en": "law of total probability", "note": "按互斥完备事件组展开"},
+    {"zh": "贝叶斯公式", "en": "Bayes' theorem", "note": "由结果反推来源"},
+    {"zh": "互斥事件", "en": "mutually exclusive events", "note": "P(A∩B)=0"},
+    {"zh": "独立性", "en": "independence", "note": "P(A∩B)=P(A)P(B)"}
+  ],
+  "concepts": [
+    {
+      "code": "cond_prob",
+      "name": "条件概率与乘法公式",
+      "weight": 0.3,
+      "minutes": 10,
+      "prereq": [],
+      "keywords": ["条件概率", "乘法公式", "P(B|A)", "P(A∩B)", "联合概率"]
+    },
+    {
+      "code": "total_prob",
+      "name": "全概率公式",
+      "weight": 0.35,
+      "minutes": 12,
+      "prereq": ["cond_prob"],
+      "keywords": ["全概率", "互斥", "完备事件组", "树状图", "分支"]
+    },
+    {
+      "code": "bayes",
+      "name": "贝叶斯公式",
+      "weight": 0.25,
+      "minutes": 12,
+      "prereq": ["total_prob"],
+      "keywords": ["贝叶斯", "后验", "先验", "来源", "反推"]
+    },
+    {
+      "code": "independence",
+      "name": "独立性",
+      "weight": 0.1,
+      "minutes": 8,
+      "prereq": ["cond_prob"],
+      "keywords": ["独立", "互斥", "P(AB)=P(A)P(B)"]
+    }
+  ],
+  "cards": {
+    "cond_prob": [
+      ["goal", "能区分条件概率与联合概率，会用乘法公式。"],
+      ["lecture", "P(B|A) 把样本空间缩小到 A 之内，所以是比值；P(A∩B) 是两者同时发生，是乘积的结果。"],
+      ["video", {"title": "树状图：两条路径为什么相加", "start_ms": 0, "end_ms": 210000}],
+      ["example", "已知 P(A)=0.4，P(B|A)=0.3。求 P(A∩B)：沿分支相乘，0.4×0.3=0.12。"]
+    ],
+    "total_prob": [
+      ["goal", "能识别所有互斥分支，并用全概率公式求和。"],
+      ["lecture", "先画树状图，数清有几条路径能到目标事件 B，每条路径相乘，再把互斥路径相加。"],
+      ["example", "两类来源分别占 0.6 和 0.4，次品率均为 0.2，则 P(次品)=0.6×0.2+0.4×0.2=0.20。"]
+    ],
+    "bayes": [
+      ["goal", "能从结果反推来源，写对分母。"],
+      ["lecture", "贝叶斯 = 一条路径 / 全部路径之和。分子是你要问的那条分支，分母是全概率。"],
+      ["video", {"title": "贝叶斯：分子与分母各是什么", "start_ms": 60000, "end_ms": 210000}],
+      ["example", "上例中 P(来源1|次品)=0.12/0.20=0.60。"]
+    ],
+    "independence": [
+      ["goal", "能判断两事件是否独立，并说明与互斥的区别。"],
+      ["lecture", "独立看乘积关系 P(AB)=P(A)P(B)，互斥看能否同时发生。两者都非零又互斥，一定不独立。"],
+      ["example", "P(A)=0.5，P(B)=0.4，P(AB)=0.2，则独立，因为 0.5×0.4=0.2。"]
+    ]
+  },
+  "video": {
+    "title": "概率论第 3 讲：树状图与贝叶斯（示例片段）",
+    "src": "/videos/probability-lecture.mp4",
+    "duration_ms": 210000,
+    "cues": [
+      [0, 12000, "这一讲我们把条件概率画成树状图，先看第一层分支。"],
+      [12000, 30000, "从根出发，两条互斥的分支分别通向第一类来源和第二类来源。"],
+      [30000, 52000, "第一类来源占 0.6，第二类占 0.4，这是先验。"],
+      [52000, 66000, "每条分支上再乘上对应的次品率，都是 0.2。"],
+      [66000, 82000, "注意这里是把条件概率缩小样本空间，所以是相乘而不是相加。"],
+      [82000, 101000, "现在看来到 B 的两条路径：上面是 0.12，下面是 0.08。"],
+      [101000, 118000, "那么 B 发生的概率，就是这两条互斥路径相加，0.12 加 0.08 等于 0.20。"],
+      [118000, 136000, "这一步就是全概率公式，分母的来源在这里。"],
+      [136000, 152000, "接下来要做贝叶斯：已知结果是 B，反过来问它来自第一类的概率。"],
+      [152000, 170000, "分子只用一条路径 0.12，分母是全部路径 0.20，所以是 0.60。"],
+      [170000, 188000, "很多同学只写 0.12，就是忘了除以分母。"],
+      [188000, 210000, "小结：先数路径，再相乘，最后相加。"]
+    ],
+    "frames": [
+      {"t": 66000, "concept": "cond_prob", "text": "画面：韦恩图，A 的圆圈被高亮，标注 P(B|A)=P(A∩B)/P(A)"},
+      {"t": 101000, "concept": "total_prob", "text": "画面：树状图两条分支 0.12 与 0.08 汇入 B，下方标注 P(B)=0.20"},
+      {"t": 152000, "concept": "bayes", "text": "画面：贝叶斯公式 P(B1|A)=0.12/0.20=0.60"}
+    ],
+    "bookmarks": [
+      {
+        "t_ms": 101000,
+        "keywords": ["加", "分母", "两项", "相加", "为什么"],
+        "answer": "0.12 和 0.08 是两条互斥且覆盖 B 的路径。已知 B 已经发生，样本空间被限制在 B 内，所以 P(B) 要把两条路径相加：0.12+0.08=0.20。"
+      },
+      {
+        "t_ms": 152000,
+        "keywords": ["贝叶斯", "反过来", "来源", "分子"],
+        "answer": "从结果反推来源时，分子是你要问的那条路径 0.12，分母是全概率 P(B)=0.20，所以 0.12/0.20=0.60。"
+      },
+      {
+        "t_ms": 66000,
+        "keywords": ["条件概率", "样本空间", "缩小", "相乘"],
+        "answer": "P(B|A) 是先把样本空间缩小到 A 之内再算比例，所以是 P(A∩B)/P(A)；求 P(A∩B) 时才是两者相乘。"
+      }
+    ]
+  },
+  "question_counts": {"fast": 1, "steady": 2, "deep": 2},
+  "questions": [
+    {
+      "id": "q_cond_1",
+      "concept": "cond_prob",
+      "dimension": "计算推导",
+      "difficulty_prior": 2,
+      "stem": "已知 P(A)=0.40，P(B|A)=0.30，求 P(A∩B)。",
+      "hints": {
+        "1": "先看已知给的是条件概率还是联合概率：P(B|A) 是“在 A 发生的前提下 B 发生”，而题目要的是“两者同时发生”。",
+        "2": ["写出乘法公式 P(A∩B)=P(A)P(B|A)。", "把 0.40 和 0.30 代进去。", "结果是两者相乘，不是相加，也不是其中任何一个数。"],
+        "3": "P(A∩B)=P(A)·P(B|A)=0.40×0.30=0.12。选 0.30 是把条件概率当成了联合概率；选 0.70 是把两个数相加了。"
+      },
+      "derivation": {
+        "givens": {"P(A)": 0.4, "P(B|A)": 0.3},
+        "steps": ["P(A∩B)=P(A)*P(B|A)", "P(A∩B)=0.40*0.30", "P(A∩B)=0.12"]
+      },
+      "options": [
+        {"id": "a", "text": "0.12", "correct": true},
+        {"id": "b", "text": "0.30", "error_cause": "confuse_conditional_with_joint"},
+        {"id": "c", "text": "0.70", "error_cause": "add_instead_of_multiply"}
+      ]
+    },
+    {
+      "id": "q_cond_2",
+      "concept": "cond_prob",
+      "dimension": "概念辨析",
+      "difficulty_prior": 2,
+      "stem": "已知 P(A)=0.50，P(A∩B)=0.20，求 P(B|A)。",
+      "hints": {
+        "1": "要求的是条件概率，分母应该是“已知事件”的概率。",
+        "2": ["条件概率定义：P(B|A)=P(A∩B)/P(A)。", "分子是 0.20，分母是 0.50。", "相除得到 0.40。"],
+        "3": "P(B|A)=P(A∩B)/P(A)=0.20/0.50=0.40。"
+      },
+      "options": [
+        {"id": "a", "text": "0.40", "correct": true},
+        {"id": "b", "text": "0.10", "error_cause": "add_instead_of_multiply"},
+        {"id": "c", "text": "0.20", "error_cause": "confuse_conditional_with_joint"}
+      ]
+    },
+    {
+      "id": "q_total_1",
+      "concept": "total_prob",
+      "dimension": "关系建模",
+      "difficulty_prior": 3,
+      "stem": "两类来源分别占 0.6 与 0.4，次品率均为 0.2。求任取一件是次品的概率。",
+      "hints": {
+        "1": "先数清有几条路径能到达“次品”这个结果。",
+        "2": ["路径一：0.6×0.2=0.12。", "路径二：0.4×0.2=0.08。", "两条路径互斥，相加：0.12+0.08=0.20。"],
+        "3": "P(次品)=0.6×0.2+0.4×0.2=0.12+0.08=0.20。只算 0.12 就是漏掉了一条到达次品的路径。"
+      },
+      "derivation": {
+        "givens": {"P(B1)": 0.6, "P(B2)": 0.4, "P(A|B1)": 0.2, "P(A|B2)": 0.2},
+        "steps": ["P(A)=P(A|B1)*P(B1)+P(A|B2)*P(B2)", "P(A)=0.2*0.6+0.2*0.4", "P(A)=0.12+0.08", "P(A)=0.20"]
+      },
+      "options": [
+        {"id": "a", "text": "0.20", "correct": true},
+        {"id": "b", "text": "0.12", "error_cause": "only_one_branch"},
+        {"id": "c", "text": "0.38", "error_cause": "add_instead_of_multiply"}
+      ]
+    },
+    {
+      "id": "q_total_2",
+      "concept": "total_prob",
+      "dimension": "关系建模",
+      "difficulty_prior": 3,
+      "stem": "三条路径到达 B，概率分别为 0.12、0.08、0.05，且互斥。求 P(B)。",
+      "hints": {
+        "1": "三条路径互斥，问的是它们合起来的概率。",
+        "2": ["每条路径的概率已经直接给出。", "互斥事件求并集，直接相加。", "0.12+0.08+0.05=0.25。"],
+        "3": "P(B)=0.12+0.08+0.05=0.25。"
+      },
+      "options": [
+        {"id": "a", "text": "0.25", "correct": true},
+        {"id": "b", "text": "0.12", "error_cause": "only_one_branch"},
+        {"id": "c", "text": "0.05", "error_cause": "only_one_branch"}
+      ]
+    },
+    {
+      "id": "q_bayes_1",
+      "concept": "bayes",
+      "dimension": "计算推导",
+      "difficulty_prior": 4,
+      "stem": "上题中已知抽到次品，求它来自第一类来源的概率。",
+      "hints": {
+        "1": "贝叶斯公式 = 一条路径 ÷ 全部路径之和。",
+        "2": ["分子：第一类来源且是次品 = 0.12。", "分母：任取一件是次品 = 0.20。", "0.12/0.20=0.60。"],
+        "3": "P(来源1|次品)=0.12/0.20=0.60。只写 0.12 是只算了分子，忘了除以分母。"
+      },
+      "derivation": {
+        "givens": {"P(A|B1)": 0.2, "P(B1)": 0.6, "P(A)": 0.2},
+        "steps": ["P(B1|A)=P(A|B1)*P(B1)/P(A)", "P(B1|A)=0.2*0.6/0.2", "P(B1|A)=0.12/0.20", "P(B1|A)=0.60"]
+      },
+      "options": [
+        {"id": "a", "text": "0.60", "correct": true},
+        {"id": "b", "text": "0.12", "error_cause": "numerator_only"},
+        {"id": "c", "text": "0.40", "error_cause": "numerator_only"}
+      ]
+    },
+    {
+      "id": "q_bayes_2",
+      "concept": "bayes",
+      "dimension": "迁移应用",
+      "difficulty_prior": 4,
+      "stem": "某病患病率 0.01，检测灵敏度 0.95，特异度 0.90。阳性者患病的概率最接近？",
+      "hints": {
+        "1": "先算分母：所有检测阳性的人 = 患病且阳性 + 未患病但阳性。",
+        "2": ["分子 = 0.01×0.95 = 0.0095。", "分母 = 0.0095 + 0.99×0.10 = 0.0095+0.099 = 0.1085。", "0.0095/0.1085 ≈ 0.088。"],
+        "3": "P(病|阳性)=0.0095/0.1085≈0.088。分母里“未患病但检测阳性”这一项最容易漏。"
+      },
+      "options": [
+        {"id": "a", "text": "约 0.088", "correct": true},
+        {"id": "b", "text": "0.95", "error_cause": "numerator_only"},
+        {"id": "c", "text": "0.01", "error_cause": "numerator_only"}
+      ]
+    },
+    {
+      "id": "q_ind_1",
+      "concept": "independence",
+      "dimension": "概念辨析",
+      "difficulty_prior": 2,
+      "stem": "P(A)=0.5，P(B)=0.4，P(A∩B)=0.2。A 与 B 是否独立？",
+      "hints": {
+        "1": "独立的判据是乘积关系，不是“能不能同时发生”。",
+        "2": ["算 P(A)P(B)=0.5×0.4=0.20。", "与题给的 P(A∩B)=0.20 比较。", "两者相等，所以独立。"],
+        "3": "因为 P(A∩B)=0.20 且 P(A)P(B)=0.20，二者相等，所以 A 与 B 独立。P(A∩B)≠0 并不能说明不独立。"
+      },
+      "options": [
+        {"id": "a", "text": "独立，因为 0.5×0.4=0.2", "correct": true},
+        {"id": "b", "text": "不独立，因为 P(A∩B)≠0", "error_cause": "confuse_conditional_with_joint"},
+        {"id": "c", "text": "互斥", "error_cause": "confuse_conditional_with_joint"}
+      ]
+    },
+    {
+      "id": "q_ind_2",
+      "concept": "independence",
+      "dimension": "错因纠正",
+      "difficulty_prior": 3,
+      "stem": "若 A 与 B 互斥且 P(A)>0、P(B)>0，则 A 与 B 一定不独立，原因是？",
+      "hints": {
+        "1": "互斥说明交集为空；独立要求交集等于两者乘积。",
+        "2": ["互斥：P(A∩B)=0。", "P(A)>0、P(B)>0，所以 P(A)P(B)>0。", "0 不等于一个正数，独立不成立。"],
+        "3": "因为 P(A∩B)=0 而 P(A)P(B)>0，两者不相等，所以一定不独立。"
+      },
+      "options": [
+        {"id": "a", "text": "P(A∩B)=0 但 P(A)P(B)>0", "correct": true},
+        {"id": "b", "text": "互斥意味着相关", "error_cause": "confuse_conditional_with_joint"},
+        {"id": "c", "text": "P(A∪B)=1", "error_cause": "invalid_option"}
+      ]
+    }
+  ]
+}
