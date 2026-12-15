@@ -247,7 +247,9 @@ def ask(db: Session, course, question: str) -> dict:
         citations.append(
             {
                 "evidence_id": ev.id,
-                "kind": "page" if ev.page is not None else "frame",
+                "kind": "page"
+                if ev.page is not None
+                else ("frame" if ev.t_start is not None else "document"),
                 "page": ev.page,
                 "t_start": ev.t_start,
                 "text": ev.text,

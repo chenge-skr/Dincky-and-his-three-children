@@ -73,10 +73,12 @@ OFFLINE_MODE=1
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | POST | `/courses` | 建课（带 mode） |
-| POST | `/intake/parse` | 一句话解析成课程配置（预填表单） |
+| POST | `/intake/parse` | 一句话/多轮澄清解析成课程配置（预填表单，`history` 可选） |
 | GET | `/health/config` | 当前模型/搜索配置（不显示 key） |
+| GET | `/metrics`（别名 `/health/metrics`） | 构建成功率、解析器/OCR、引用/拒答、搜索缓存等运行指标 |
 | GET | `/courses/{id}/plan` | 范围、预算、缺口 |
-| GET | `/courses/{id}/build` | 建课步骤与首关 |
+| GET | `/courses/{id}/build` | 建课步骤、首关与后台任务状态 |
+| POST | `/courses/{id}/build/retry` | 重试失败的检索建课任务 |
 | GET | `/courses/{id}/stages` | 关卡状态与进度 |
 | GET | `/courses/{id}/current` | 下一张卡（题目会带题干与选项） |
 | POST | `/courses/{id}/events` | `answer` / `help` / `skip` |
@@ -87,7 +89,7 @@ OFFLINE_MODE=1
 | GET | `/courses/{id}/evidences` | 证据列表（带 page/bbox/locator） |
 | GET | `/courses/{id}/traces` | 多智能体构建轨迹 |
 | GET | `/courses/{id}/diffs` | 多来源差异 |
-| POST | `/courses/{id}/search-build` | 手动触发无资料搜索建课 |
+| POST | `/courses/{id}/search-build` | 手动触发无资料搜索建课（`?background=true` 走后台） |
 | GET | `/courses/{id}/videos` | 课内视频列表 |
 | GET | `/videos/{rid}/cues` | 字幕（句级时间戳） |
 | POST | `/courses/{id}/videos/ask` | 暂停提问，返回带引用的回答 |
@@ -102,6 +104,17 @@ OFFLINE_MODE=1
 
 ## 上传解析说明
 
-- PPTX：python-pptx 解析标题/正文/表格/备注，python-pptx + Pillow 按形状 bbox 渲染页图；证据带 bbox，页图可高亮。
-- PDF：装了 PyMuPDF 就用它，能拿到每个文本块的 bbox 并渲染页图（当前本机未装）；没装则自动退回 pypdf，只按页 + 行聚段，有知识点匹配但没有 bbox。
+- PPTX：python-pptx 解析标题/正文/表格/备注，python-pptx + Pillow 按形状 bbox 渲染页图；图片形状在安装可选 OCR 引擎时可识别，并把 OCR 框映射回形状 bbox（无 bbox 时保持 `None`，不补造）；证据带 bbox，页图可高亮。
+- PDF：装了 PyMuPDF 就用它，能拿到每个文本块的 bbox 并渲染页图；扫描页/纯图片页在安装 OCR 引擎时渲染后识别并映射回页内坐标；没装 PyMuPDF 自动退回 pypdf（只用页码，没有 bbox）。
+- Word / Markdown / TXT / HTML / CSV / Excel：DOCX 用 python-docx 解析标题、段落、表格；Markdown/TXT/HTML/CSV/XLSX 用标准库解析。没有真实页码的格式保存 `page=None`，用 `locator` 记录章节/段落/表格/工作表，不伪造页码或 bbox。
+- 旧版 DOC / PPT / XLS：用 requirements 中的纯 Python 包 `msdoc2docx` / `ppt2pptx` / `msxls2xlsx` 转换后解析，不依赖本机 Office、COM 或 LibreOffice；转换失败会保留资源并给出说明。
+- 重传：同内容按 SHA-256 去重（0 证据的旧资源允许重解析）；同文件名新内容在原资源上增量更新证据并保留学习游标/关卡，引用会随版本刷新；新文件没解析出文本时保留旧版本。
 - 视频：上传只登记并记录时长，不做转写/抽帧（由队长负责）。
+
+## 后台建课与运行参数
+
+- `POST /courses` 传 `async_build: true`，或 `POST /courses/{id}/search-build?background=true`，会复用 `BuildJob/BuildEvent` 在后台执行；`GET /courses/{id}/build` 轮询 `job_status/job_phase/job_error/retryable`，失败可 `POST /courses/{id}/build/retry`。
+- 搜索链保持“在线 key → 离线语料 → 免 key”，新增 TTL 缓存与最小请求间隔：`SEARCH_CACHE_TTL_SECONDS`、`SEARCH_MIN_INTERVAL_MS`。
+- 可选 OCR：安装 `rapidocr-onnxruntime` 或 `pytesseract` 后启用；`OCR_ENGINE=none` 可关闭。未安装时保持降级，不伪造文本/坐标。
+- 指标：`GET /metrics`（或 `/health/metrics`）。
+- 迁移：`python -m app.core.migrations`（启动时幂等执行；当前只有 `0001_baseline`，改表前仍需先沟通）。

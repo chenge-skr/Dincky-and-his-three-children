@@ -360,3 +360,23 @@
 | 2026-12-14 | P4/P5：课包与搜索建课的 `BuildEvent` 轨迹、搜索建课真实步骤写回、构建失败隔离（mark_failed 事件）、前端新增「来源差异」「构建轨迹」区块、建课页显示编排轨迹 | pytest 28 通过、build 通过；现场：课包轨迹 5 个 agent、搜索建课步骤「检索到 2 份大纲，7 个知识点」「13 条证据，1 条来源差异」「7 关就绪」 |
 | 2026-12-14 | P2 收尾：Miner 接入 DeepSeek 概念生成（名称/别名/先修/来源章节），仅采用引用原始章节的合法概念；材料与搜索两条链路都支持；无 key 保持标题/大纲规则版 | pytest 30 通过（含 PPTX 与离线大纲两条模拟模型测试）、build 通过、preflight/demo/smoke 全过 |
 | 2026-12-15 | 免 key 备用搜索：新增 `KeylessProvider`（Bing → 360，中文查询收敛到科目词，过滤验证码/无关页），`get_provider()` 改为 `ChainProvider`（在线 key → 离线语料 → 免 key），`/health/config` 返回 `search_chain`；搜索建课候选限制为 12 个 | pytest 41 通过；真实 DeepSeek + 免 key 搜「操作系统」实测：3 份大纲、9 个知识点、18 道题（题库）、网页证据带 `locator`；创建约 71 秒 |
+
+---
+
+## 14. 接手深化（2026-12-15）
+
+约束：七大创新点、搜索链顺序、既有接口字段与视频边界保持不变；仅做兼容扩展。本次不改表结构，新增轻量迁移工具仅记录基线。
+
+| 方向 | 落地 |
+|---|---|
+| 文字解析 | `POST /intake/parse` 新增可选 `history`（最多 20 轮）与 `clarify`；返回 `missing_fields`、`clarifying_questions`、`needs_clarification`。规则扩展同义词、中英混合时间/强度/目的与科目别名；逐轮合并时后说的明确字段覆盖前面，模型仍只补缺失字段，默认值与截断写入 `notes`；前端 Home 支持多轮补充。 |
+| PPT/PDF/文档 | 上传改用 SHA-256；PPTX 增加图片形状 OCR（真实形状 bbox）与图片页图贴回，表格/备注保持；PDF 在 PyMuPDF 下保留页内 bbox，低文本页渲染后 OCR 并按比例映射回页坐标；标题规范化后跨页合并（章节编号/续页后缀）。新增 DOCX（python-docx）、Markdown、TXT、HTML、CSV、XLSX 直接解析；旧版 DOC/PPT/XLS 用纯 Python 依赖 msdoc2docx/ppt2pptx/msxls2xlsx 转换后解析，不依赖本机 Office/LibreOffice。无真实页码的文档存 page=None + locator（章节/段落/表格/工作表），不伪造坐标。 |
+| 增量重传 | 同内容重传按 hash 去重；同文件名新内容原资源原地更新，按证据匹配复用/替换并保留游标、Attempt/Ledger 与关卡；引用引用的资源证据会刷新定位，失效原句引用移除并写 `repair_log`，不静默放行；PPTX 同数量概念同步更新名称/关键词与目标/小结卡。新文件无文本证据时保留旧版本。 |
+| 后台 | 新增显式 `async_build` / `search-build?background=true`：复用 `BuildJob/BuildEvent`，线程池执行检索建课；`GET /build` 返回 `job_status/job_phase/job_error/retryable`，新增 `POST /courses/{id}/build/retry`；服务启动把遗留 `building` 标为中断失败（可重试）。默认同步路径与 43 条既有测试语义不变。 |
+| 搜索/安全 | `ChainProvider` 加 TTL 缓存与最小间隔限流（`SEARCH_CACHE_TTL_SECONDS` / `SEARCH_MIN_INTERVAL_MS`），保持 在线 key → 离线语料 → 免 key 顺序；网页抓取拒绝本机/内网 URL（SSRF 基础防护）；上传改为分块读取并在超限时立即拒绝。 |
+| 指标/迁移 | 新增 `GET /metrics` 与 `GET /health/metrics`（构建成功率/耗时、资源解析器/OCR、引用/修复题、拒答/缺口、搜索缓存命中等）；新增 `app/core/migrations.py` + `schema_migrations`（`0001_baseline`，无破坏性语句，启动幂等运行）。 |
+| 增量结构/动态选关 | 自定义课已有知识点时，新上传资料会按标题/模型抽取候选概念，增量新增知识点、关卡、卡片和先修边；关卡按先修图拓扑排序，不按上传顺序；运行期 `next-stage/select` 按先修是否满足、独立掌握度和 Elo 信息量选择下一关，只在未来关卡内重排，当前关卡进行中优先继续。 |
+| 前端 | Build 页轮询进度、失败显示原因与重试；Home 输入澄清且资料支持多选/追加/移除并逐个上传；Course 上传支持多文件选择、PDF/PPT/PPTX/视频登记并显示重传/去重状态；Course“继续学习”调用动态选关；Chat 展示引用入口；质检 `inconclusive` 文案明确为“需人工复核”。 |
+| 测试 | 新增 intake/uploads/jobs_metrics/document_formats 测试文件，后端 70 条通过；前端 `tsc --noEmit` 通过。 |
+
+本机未安装 OCR 引擎，图片/扫描件 OCR 路径通过注入假 OCR 的测试验证；真实 DeepSeek/搜索 key 未在此轮使用（避免消耗与泄露）。后端 70 条测试、前端 `pnpm build`、离线 `scripts/smoke.py` 与 `scripts/demo_flow.py` 均已通过；Vite 完整 build 需在允许 esbuild 子进程的终端运行。

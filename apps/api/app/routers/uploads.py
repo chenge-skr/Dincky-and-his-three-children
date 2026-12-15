@@ -31,15 +31,27 @@ async def upload_resource(
 ):
     if not db.get(Course, course_id):
         raise HTTPException(404, "课程不存在")
-    payload = await file.read()
-    if not payload:
-        raise HTTPException(422, "文件为空")
     suffix = "." + (file.filename or "").lower().rsplit(".", 1)[-1]
     if suffix not in ALLOWED_EXTS:
-        raise HTTPException(422, "支持 PDF、PPT/PPTX、MP4/MOV/WEBM/MKV")
+        raise HTTPException(
+            422,
+            "支持 PDF、Word（doc/docx）、PPT/PPTX、Markdown、TXT、HTML、CSV、Excel（xls/xlsx）和 MP4/MOV/WEBM/MKV",
+        )
     limit = MAX_BYTES if suffix in {".mp4", ".mov", ".webm", ".mkv"} else MAX_TEXT_BYTES
-    if len(payload) > limit:
-        raise HTTPException(413, "文件太大")
+    # 分块读取，超限立刻拒绝，避免先把超大文件整块读进内存。
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(413, "文件太大")
+        chunks.append(chunk)
+    payload = b"".join(chunks)
+    if not payload:
+        raise HTTPException(422, "文件为空")
 
     result = ingest_file(db, course_id, file.filename or "upload.pdf", payload)
     resource = db.get(Resource, result["resource_id"])
@@ -49,11 +61,16 @@ async def upload_resource(
             kind=resource.kind,
             title=resource.title,
             evidences=result["evidences"],
+            note=(resource.meta or {}).get("note") or None,
+            parser=(resource.meta or {}).get("parser") or None,
         ),
         evidences=result["evidences"],
         matched=result["matched"],
         unmatched=result["unmatched"],
         concepts_created=result.get("concepts_created", 0),
+        incremental=bool(result.get("incremental", False)),
+        deduplicated=bool(result.get("deduplicated", False)),
+        warning=result.get("warning"),
     )
 
 
@@ -86,7 +103,12 @@ def list_resources(course_id: int, db: Session = Depends(get_db)):
         course_id=course_id,
         resources=[
             ResourceOut(
-                id=r.id, kind=r.kind, title=r.title, evidences=_evidence_count(db, r.id)
+                id=r.id,
+                kind=r.kind,
+                title=r.title,
+                evidences=_evidence_count(db, r.id),
+                note=(r.meta or {}).get("note") or None,
+                parser=(r.meta or {}).get("parser") or None,
             )
             for r in rows
         ],

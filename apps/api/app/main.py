@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .core.db import Base, SessionLocal, engine
+from .core.migrations import run_migrations
 from .models import entities  # noqa: F401  建表前先注册模型
 from .routers import (
     calibration,
@@ -22,13 +23,16 @@ from .routers import (
     videos,
 )
 from .services.policy import ensure_policies
+from .services import jobs
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
+    run_migrations(engine)
     with SessionLocal() as db:
         ensure_policies(db)
+    jobs.recover_interrupted()
     yield
 
 

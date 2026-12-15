@@ -3,10 +3,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import Radar from "../components/Radar";
 import { useState } from "react";
-import type { QaResponse } from "../api/types";
+import type { QaResponse, UploadResult } from "../api/types";
 import OfflineBanner from "../components/OfflineBanner";
 
 const MODE_LABEL: Record<string, string> = { fast: "速成", steady: "稳扎稳打", deep: "厚积薄发" };
+const GENERIC_SUBJECTS = new Set(["我的主题", "自定义主题", "课程", "主题", "学习", "未命名课程"]);
+
+function usableTopic(text: string): boolean {
+  const value = text.trim();
+  return (
+    value.length >= 2 &&
+    value.length <= 40 &&
+    !value.includes("@") &&
+    !/[•·|]/.test(value) &&
+    !/^第\s*\d+\s*节$/.test(value)
+  );
+}
 
 export default function Course() {
   const { courseId } = useParams();
@@ -14,6 +26,7 @@ export default function Course() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState("");
   const [qaText, setQaText] = useState("");
   const [qaResult, setQaResult] = useState<QaResponse | null>(null);
   const [handoffPath, setHandoffPath] = useState<string | null>(null);
@@ -25,10 +38,8 @@ export default function Course() {
   const mastery = useQuery({ queryKey: ["mastery", id], queryFn: () => api.mastery(id) });
   const resources = useQuery({ queryKey: ["resources", id], queryFn: () => api.resources(id) });
   const today = useQuery({ queryKey: ["today", id], queryFn: () => api.today(id) });
-  const evidences = useQuery({ queryKey: ["evidences", id], queryFn: () => api.evidences(id) });
   const terms = useQuery({ queryKey: ["terms", id], queryFn: () => api.terms(id) });
   const diffs = useQuery({ queryKey: ["diffs", id], queryFn: () => api.diffs(id) });
-  const traces = useQuery({ queryKey: ["traces", id], queryFn: () => api.traces(id) });
   const history = useQuery({ queryKey: ["messages", id], queryFn: () => api.messages(id) });
 
   const askQa = useMutation({
@@ -42,22 +53,44 @@ export default function Course() {
   });
 
   const upload = useMutation({
-    mutationFn: (file: File) => api.upload(id, file),
-    onSuccess: (res) => {
+    mutationFn: async (selected: File[]) => {
+      const results: UploadResult[] = [];
+      const failures: string[] = [];
+      for (let index = 0; index < selected.length; index += 1) {
+        setUploadProgress(`正在上传 ${index + 1}/${selected.length}…`);
+        try {
+          results.push(await api.upload(id, selected[index]));
+        } catch (error) {
+          failures.push(`${selected[index].name}：${String(error)}`);
+        }
+      }
+      setUploadProgress("");
+      return { count: selected.length, results, failures };
+    },
+    onSuccess: ({ count, results, failures }) => {
+      const details = results.slice(0, 3).map((res) => {
+        if (res.resource.kind === "video") return `${res.resource.title}：视频已登记`;
+        return (
+          `${res.resource.title}：${res.evidences} 段` +
+          (res.deduplicated ? "（已去重）" : res.incremental ? "（增量更新）" : "") +
+          (res.warning ? `（${res.warning}）` : "")
+        );
+      });
       setUploadMsg(
-        `解析出 ${res.evidences} 段，匹配到 ${Object.keys(res.matched).length} 个知识点` +
-          (res.unmatched ? `，${res.unmatched} 段未匹配` : "") +
-          (res.concepts_created ? `；从资料生成 ${res.concepts_created} 个知识点（题目待模型生成）` : ""),
+        `已处理 ${count} 份资料：成功 ${results.length} 份` +
+          (failures.length ? `，失败 ${failures.length} 份（${failures.join("；")}）` : "") +
+          (details.length ? `；${details.join("，")}${results.length > 3 ? " 等" : ""}` : ""),
       );
       queryClient.invalidateQueries({ queryKey: ["coverage", id] });
       queryClient.invalidateQueries({ queryKey: ["resources", id] });
       queryClient.invalidateQueries({ queryKey: ["plan", id] });
       queryClient.invalidateQueries({ queryKey: ["stages", id] });
-      queryClient.invalidateQueries({ queryKey: ["evidences", id] });
       queryClient.invalidateQueries({ queryKey: ["current", id] });
-      queryClient.invalidateQueries({ queryKey: ["traces", id] });
     },
-    onError: (err) => setUploadMsg(`上传失败：${String(err)}`),
+    onError: (err) => {
+      setUploadProgress("");
+      setUploadMsg(`上传失败：${String(err)}`);
+    },
   });
 
   const swap = useMutation({
@@ -83,8 +116,43 @@ export default function Course() {
     onSuccess: (res) => setHandoffPath(res.path),
   });
 
+  const nextStage = useMutation({
+    mutationFn: () => api.selectNextStage(id),
+    onSuccess: async (res) => {
+      await queryClient.invalidateQueries({ queryKey: ["current", id] });
+      await queryClient.invalidateQueries({ queryKey: ["stages", id] });
+      if (res.stage_id) navigate(`/courses/${id}/stage/${res.stage_id}`);
+    },
+  });
+
   const current = stages.data?.stages.find((s) => s.status === "current") ?? stages.data?.stages[0];
   const done = stages.data?.stages.filter((s) => s.status === "done").length ?? 0;
+  const rawSubject = (course.data?.subject ?? "").trim();
+  const subjectTopic =
+    rawSubject && !GENERIC_SUBJECTS.has(rawSubject) && usableTopic(rawSubject)
+      ? rawSubject
+      : "";
+  const conceptTopic =
+    (plan.data?.concepts ?? [])
+      .map((concept) => concept.name.trim())
+      .find((name) => usableTopic(name)) ?? "";
+  const resourceCounts = new Map<string, number>();
+  for (const resource of resources.data ?? []) {
+    const name = resource.title.replace(/[\s_-]*\d+$/, "").trim();
+    if (!usableTopic(name)) continue;
+    resourceCounts.set(name, (resourceCounts.get(name) ?? 0) + 1);
+  }
+  const resourceTopic =
+    [...resourceCounts.entries()].sort((left, right) => right[1] - left[1])[0]?.[0] ?? "";
+  const qaTopic = subjectTopic || resourceTopic || conceptTopic;
+  const qaPlaceholder =
+    conceptTopic && conceptTopic !== qaTopic
+      ? qaTopic
+        ? `例如：${qaTopic}中「${conceptTopic}」的核心内容是什么？`
+        : `例如：${conceptTopic}的核心内容是什么？`
+      : qaTopic
+        ? `例如：${qaTopic}的核心概念是什么？`
+        : "例如：这门课的核心概念是什么？";
 
   if (plan.isLoading || stages.isLoading) {
     return <p className="p-8 text-center text-sm text-slate-400">加载中…</p>;
@@ -233,14 +301,15 @@ export default function Course() {
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-medium text-slate-700">我的资料</h2>
             <label className="cursor-pointer rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] text-white">
-              {upload.isPending ? "解析中…" : "上传 PDF"}
+              {upload.isPending ? uploadProgress || "解析中…" : "上传资料（可多选）"}
               <input
                 type="file"
-                accept="application/pdf"
+                multiple
+                accept=".pdf,.doc,.docx,.ppt,.pptx,.md,.markdown,.txt,.html,.htm,.csv,.xlsx,.xls,.mp4,.mov,.webm,.mkv"
                 className="hidden"
                 onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) upload.mutate(file);
+                  const selected = Array.from(e.target.files ?? []);
+                  if (selected.length) upload.mutate(selected);
                   e.target.value = "";
                 }}
               />
@@ -249,11 +318,13 @@ export default function Course() {
           <div className="mt-3 space-y-1.5">
             {resources.data?.length ? (
               resources.data.map((r) => (
-                <div key={r.id} className="flex items-center justify-between text-xs">
-                  <span className="truncate pr-2 text-slate-700">{r.title}</span>
-                  <span className="shrink-0 text-slate-400">
-                    {r.kind === "video" ? "视频" : `${r.evidences} 段`}
-                  </span>
+                <div key={r.id}>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="truncate pr-2 text-slate-700">{r.title}</span>
+                    <span className="shrink-0 text-slate-400">
+                      {r.kind === "video" ? "视频" : `${r.evidences} 段`}
+                    </span>
+                  </div>
                 </div>
               ))
             ) : (
@@ -261,24 +332,6 @@ export default function Course() {
             )}
           </div>
           {uploadMsg && <p className="mt-2 text-[11px] text-blue-600">{uploadMsg}</p>}
-        </section>
-
-        <section className="rounded-2xl border border-slate-200 bg-white p-4">
-          <h2 className="text-sm font-medium text-slate-700">讲义原文（点开看引用位置）</h2>
-          <div className="mt-3 space-y-2">
-            {evidences.data?.map((ev) => (
-              <button
-                key={ev.id}
-                onClick={() => navigate(`/courses/${id}/evidence/${ev.id}`)}
-                className="flex w-full items-start justify-between gap-2 text-left"
-              >
-                <span className="truncate text-xs text-slate-700">{ev.text}</span>
-                <span className="shrink-0 text-[10px] text-blue-600">
-                  {ev.page ? `第 ${ev.page} 页` : "来源"}
-                </span>
-              </button>
-            ))}
-          </div>
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4">
@@ -310,20 +363,6 @@ export default function Course() {
           </section>
         )}
 
-        {traces.data && traces.data.length > 0 && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-4">
-            <h2 className="text-sm font-medium text-slate-700">构建轨迹</h2>
-            <div className="mt-2 space-y-2">
-              {traces.data.map((t) => (
-                <div key={t.id} className="flex gap-2 text-[11px]">
-                  <span className="w-16 shrink-0 font-medium text-slate-500">{t.agent}</span>
-                  <span className="text-slate-600">{t.message}</span>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
         <section className="rounded-2xl border border-slate-200 bg-white p-4">
           <h2 className="text-sm font-medium text-slate-700">课内问答</h2>
           <p className="mt-1 text-[11px] text-slate-400">
@@ -333,7 +372,7 @@ export default function Course() {
             <input
               value={qaText}
               onChange={(e) => setQaText(e.target.value)}
-              placeholder="例如：条件概率的定义是什么？"
+              placeholder={qaPlaceholder}
               className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none"
             />
             <button
@@ -363,7 +402,11 @@ export default function Course() {
                       onClick={() => navigate(`/courses/${id}/evidence/${c.evidence_id}`)}
                       className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-blue-700"
                     >
-                      {c.kind === "page" ? `第 ${c.page} 页` : `视频 ${c.t_start ?? 0}ms`}
+                      {c.kind === "page"
+                        ? `第 ${c.page} 页`
+                        : c.kind === "document"
+                          ? "查看文档依据"
+                          : `视频 ${c.t_start ?? 0}ms`}
                     </button>
                   ))}
                 </div>
@@ -434,11 +477,15 @@ export default function Course() {
 
       <div className="sticky bottom-0 mt-auto border-t border-slate-200 bg-white/95 px-5 py-3 backdrop-blur">
         <button
-          onClick={() => current && navigate(`/courses/${id}/stage/${current.stage_id}`)}
-          className="w-full rounded-xl bg-slate-900 py-3 text-base font-medium text-white"
+          onClick={() => nextStage.mutate()}
+          disabled={nextStage.isPending || !current}
+          className="w-full rounded-xl bg-slate-900 py-3 text-base font-medium text-white disabled:opacity-40"
         >
-          继续学习
+          {nextStage.isPending ? "正在选关…" : "继续学习"}
         </button>
+        {nextStage.isError && (
+          <p className="mt-2 text-center text-[11px] text-red-500">选关失败，请稍后重试</p>
+        )}
       </div>
     </div>
   );

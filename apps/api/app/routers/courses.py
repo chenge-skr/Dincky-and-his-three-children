@@ -31,6 +31,7 @@ from ..schemas import (
     EvidenceOut,
     EvidencesOut,
     MasteryOut,
+    NextStageOut,
     PlanOut,
     StageItem,
     StageSummaryOut,
@@ -56,6 +57,7 @@ from ..services.catalog import (
 from ..services.planner import build_plan
 from ..services.progress import payload as today_payload, today_row
 from ..services import search as search_service
+from ..services import jobs, scheduler
 from ..services.scoring import (
     concept_accuracy,
     concept_evidence_count,
@@ -94,6 +96,14 @@ def create_course(body: CourseCreate, db: Session = Depends(get_db)):
         body.deadline_days,
         body.daily_minutes,
     )
+    if body.async_build:
+        try:
+            jobs.enqueue_search_build(db, course)
+        except Exception as exc:  # noqa: BLE001
+            course.status = "failed"
+            db.commit()
+            search_service.mark_failed(db, course.id, str(exc))
+        return course
     try:
         search_service.build_from_search(db, course)
     except Exception as exc:  # noqa: BLE001
@@ -102,9 +112,15 @@ def create_course(body: CourseCreate, db: Session = Depends(get_db)):
 
 
 @router.post("/{course_id}/search-build", response_model=SearchBuildOut)
-def search_build(course_id: int, db: Session = Depends(get_db)):
-    """无资料时手动触发：检索大纲 → 建概念/关卡。"""
+def search_build(course_id: int, background: bool = False, db: Session = Depends(get_db)):
+    """无资料时手动触发：检索大纲 → 建概念/关卡；background=true 走后台队列。"""
     course = _get_course(db, course_id)
+    if background:
+        if db.query(Concept).filter_by(course_id=course_id).first():
+            return SearchBuildOut(status="skip", concepts=0, sources=0, diffs=0)
+        if not jobs.enqueue_search_build(db, course):
+            return SearchBuildOut(status="running", concepts=0, sources=0, diffs=0)
+        return SearchBuildOut(status="queued", concepts=0, sources=0, diffs=0)
     result = search_service.build_from_search(db, course)
     return SearchBuildOut(
         status=result["status"],
@@ -153,7 +169,7 @@ def get_course(course_id: int, db: Session = Depends(get_db)):
 
 @router.get("/{course_id}/build", response_model=BuildOut)
 def get_build(course_id: int, db: Session = Depends(get_db)):
-    """建课进度：三个步骤与耗时（真实测量值）。"""
+    """建课进度：三个步骤、真实耗时与后台任务状态。"""
     course = _get_course(db, course_id)
     steps = [BuildStep(**s) for s in (course.build_steps or [])]
     first_stage = (
@@ -162,13 +178,43 @@ def get_build(course_id: int, db: Session = Depends(get_db)):
         .order_by(Stage.order_index)
         .first()
     )
+    job = jobs.latest_job(db, course_id)
+    job_error = None
+    if job and job.status == "failed":
+        event = (
+            db.query(BuildEvent)
+            .filter_by(job_id=job.id, phase="error")
+            .order_by(BuildEvent.id.desc())
+            .first()
+        )
+        job_error = event.message if event else "构建失败"
     return BuildOut(
         course_id=course_id,
         status=course.status,
         steps=steps,
         first_stage_id=first_stage.id if first_stage else None,
         ready=course.status == "ready" and bool(steps),
+        job_status=job.status if job else None,
+        job_phase=job.phase if job else None,
+        job_error=job_error,
+        retryable=bool(job and job.status == "failed" and not first_stage),
     )
+
+
+@router.post("/{course_id}/build/retry", response_model=BuildOut)
+def retry_build(course_id: int, db: Session = Depends(get_db)):
+    """重试失败的检索建课任务（只对尚无知识点的课程）。"""
+    course = _get_course(db, course_id)
+    if jobs.is_active(course_id):
+        raise HTTPException(409, "构建任务正在进行")
+    job = jobs.latest_job(db, course_id)
+    if not job or job.status != "failed":
+        raise HTTPException(409, "当前没有可重试的失败构建")
+    if db.query(Concept).filter_by(course_id=course_id).first():
+        raise HTTPException(409, "已有知识点，不能重跑检索建课")
+    if not jobs.enqueue_search_build(db, course):
+        raise HTTPException(409, "构建任务正在进行")
+    return get_build(course_id, db)
 
 
 @router.get("/{course_id}/plan", response_model=PlanOut)
@@ -440,6 +486,14 @@ def swap_source(course_id: int, concept_code: str, db: Session = Depends(get_db)
     )
     db.commit()
     return SwapOut(course_id=course_id, concept_code=concept_code, status="no_alternative")
+
+
+@router.post("/{course_id}/next-stage/select", response_model=NextStageOut)
+def select_next_stage(course_id: int, db: Session = Depends(get_db)):
+    """按先修、掌握度和 Elo 信息量选下一关，只在未来关卡内重排。"""
+    course = _get_course(db, course_id)
+    result = scheduler.select_next_stage(db, course)
+    return NextStageOut(**result)
 
 
 @router.get("/{course_id}/stages", response_model=StagesOut)

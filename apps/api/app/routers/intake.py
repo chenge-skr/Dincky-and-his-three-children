@@ -10,7 +10,7 @@ router = APIRouter()
 
 @router.post("/intake/parse", response_model=IntakeOut)
 def parse_intake(body: IntakeIn):
-    result = intake_service.parse(body.text)
+    result = intake_service.parse(body.text, history=body.history, clarify=body.clarify)
     matched = next(
         (p["id"] for p in list_packs() if p.get("subject") == result["subject"]),
         None,

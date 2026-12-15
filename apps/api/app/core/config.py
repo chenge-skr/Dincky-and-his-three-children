@@ -7,9 +7,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 DATA_DIR = ROOT / "data"
 FIXTURES = ROOT / "fixtures" / "preset-packs"
-DB_PATH = DATA_DIR / "app.db"
+# 测试可通过 APP_DB_PATH 指向独立数据库，避免污染本地体验/演示数据。
+_db_override = os.environ.get("APP_DB_PATH", "").strip()
+DB_PATH = Path(_db_override) if _db_override else DATA_DIR / "app.db"
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+if DB_PATH.parent != DATA_DIR:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 
 def load_env_file(path: Path) -> None:

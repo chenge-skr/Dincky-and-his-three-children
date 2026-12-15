@@ -1,10 +1,15 @@
 # -*- coding: utf-8 -*-
 """P3：无资料时的检索链路 —— 检索适配器、大纲发现、多源对账、离线语料。"""
+import copy
+import ipaddress
 import json
 import os
 import re
+import threading
+import time
 from html import unescape
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 from sqlalchemy.orm import Session
@@ -30,6 +35,108 @@ HEADING = re.compile(
     r"^(#{1,3}\s*|第\s*[一二三四五六七八九十百0-9]+\s*[章节]|"
     r"\d+(?:\.\d+)*[\.、]?\s+|[一二三四五六七八九十]+、\s*)"
 )
+
+_CACHE_LOCK = threading.RLock()
+_CACHE: dict[tuple, tuple[float, object]] = {}
+_CACHE_STATS = {"hits": 0, "misses": 0, "stores": 0, "evictions": 0}
+_RATE_LOCK = threading.Lock()
+_LAST_SEARCH_AT: dict[str, float] = {}
+_CACHE_MAX_ENTRIES = 256
+
+
+def _cache_ttl() -> float:
+    try:
+        return max(0.0, float(os.environ.get("SEARCH_CACHE_TTL_SECONDS", "300")))
+    except (TypeError, ValueError):
+        return 300.0
+
+
+def _cache_get(key: tuple):
+    if _cache_ttl() <= 0:
+        return None
+    with _CACHE_LOCK:
+        item = _CACHE.get(key)
+        if item is None:
+            _CACHE_STATS["misses"] += 1
+            return None
+        expires, value = item
+        if expires < time.monotonic():
+            _CACHE.pop(key, None)
+            _CACHE_STATS["misses"] += 1
+            _CACHE_STATS["evictions"] += 1
+            return None
+        _CACHE_STATS["hits"] += 1
+        return copy.deepcopy(value)
+
+
+def _cache_set(key: tuple, value) -> None:
+    ttl = _cache_ttl()
+    if ttl <= 0 or not value:
+        return
+    with _CACHE_LOCK:
+        if len(_CACHE) >= _CACHE_MAX_ENTRIES:
+            now = time.monotonic()
+            for old_key, (expires, _old) in list(_CACHE.items()):
+                if expires < now:
+                    _CACHE.pop(old_key, None)
+                    _CACHE_STATS["evictions"] += 1
+            if len(_CACHE) >= _CACHE_MAX_ENTRIES:
+                oldest = min(_CACHE.items(), key=lambda item: item[1][0])[0]
+                _CACHE.pop(oldest, None)
+                _CACHE_STATS["evictions"] += 1
+        _CACHE[key] = (time.monotonic() + ttl, copy.deepcopy(value))
+        _CACHE_STATS["stores"] += 1
+
+
+def cache_stats() -> dict:
+    with _CACHE_LOCK:
+        return {
+            **_CACHE_STATS,
+            "entries": len(_CACHE),
+            "ttl_seconds": _cache_ttl(),
+        }
+
+
+def clear_cache() -> None:
+    with _CACHE_LOCK:
+        _CACHE.clear()
+
+
+def _throttle(provider_name: str) -> None:
+    """在线/免 key 搜索的最小间隔，避免连续请求触发站点限流。"""
+    if provider_name == "offline":
+        return
+    try:
+        interval = max(0.0, float(os.environ.get("SEARCH_MIN_INTERVAL_MS", "250")) / 1000.0)
+    except (TypeError, ValueError):
+        interval = 0.25
+    if interval <= 0:
+        return
+    with _RATE_LOCK:
+        now = time.monotonic()
+        last = _LAST_SEARCH_AT.get(provider_name, 0.0)
+        wait = max(0.0, last + interval - now)
+        _LAST_SEARCH_AT[provider_name] = max(now, last + interval)
+    if wait > 0:
+        time.sleep(wait)
+
+
+def is_public_url(url: str) -> bool:
+    """禁止抓取本机/内网地址（SSRF 基础防护）；不解析 DNS，避免额外网络依赖。"""
+    try:
+        parsed = urlparse(url)
+    except Exception:  # noqa: BLE001
+        return False
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower().strip("[]")
+    if host in {"localhost", "localhost.localdomain"} or host.endswith(".localhost"):
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return bool(address.is_global)
 
 
 def _subject_grams(text: str) -> set[str]:
@@ -108,6 +215,8 @@ class TavilyProvider:
         ]
 
     def fetch(self, url: str) -> str | None:
+        if not is_public_url(url):
+            return None
         res = httpx.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
         res.raise_for_status()
         return _html_text(res.text)
@@ -134,6 +243,8 @@ class BochaProvider:
         ]
 
     def fetch(self, url: str) -> str | None:
+        if not is_public_url(url):
+            return None
         res = httpx.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
         res.raise_for_status()
         return _html_text(res.text)
@@ -159,6 +270,8 @@ class SerperProvider:
         ]
 
     def fetch(self, url: str) -> str | None:
+        if not is_public_url(url):
+            return None
         res = httpx.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
         res.raise_for_status()
         return _html_text(res.text)
@@ -247,6 +360,8 @@ class KeylessProvider:
         return []
 
     def fetch(self, url: str) -> str | None:
+        if not is_public_url(url):
+            return None
         res = httpx.get(
             url, timeout=15, headers=_HEADERS, follow_redirects=True
         )
@@ -260,7 +375,7 @@ class KeylessProvider:
         )
         if len(text) < 200 and match:
             target = next((g for g in match.groups() if g), "")
-            if target.startswith("http") and target != url:
+            if target.startswith("http") and target != url and is_public_url(target):
                 try:
                     return _html_text(
                         httpx.get(
@@ -283,22 +398,34 @@ class ChainProvider:
         self.name = "+".join(p.name for p in providers)
 
     def search(self, query: str, count: int = 5) -> list[dict]:
+        key = ("search", self.name, query, int(count))
+        cached = _cache_get(key)
+        if cached is not None:
+            return cached
         for provider in self.providers:
+            _throttle(provider.name)
             try:
                 results = provider.search(query, count)
             except Exception:  # noqa: BLE001
                 results = []
             if results:
+                _cache_set(key, results)
                 return results
         return []
 
     def fetch(self, url: str) -> str | None:
+        key = ("fetch", self.name, url)
+        cached = _cache_get(key)
+        if cached is not None:
+            return cached
         for provider in self.providers:
+            _throttle(provider.name)
             try:
                 content = provider.fetch(url)
             except Exception:  # noqa: BLE001
                 content = None
             if content:
+                _cache_set(key, content)
                 return content
         return None
 
@@ -699,10 +826,34 @@ def build_from_search(db: Session, course) -> dict:
 
 
 def mark_failed(db: Session, course_id: int, error: str) -> None:
-    """失败隔离：记录错误事件，不抛给调用方。"""
+    """失败隔离：保留失败状态与错误事件，便于恢复/重试，不抛给调用方。"""
     try:
         db.rollback()
     except Exception:  # noqa: BLE001
         pass
-    _record_job(db, course_id, [("Orchestrator", "error", f"构建失败：{error[:200]}", {})])
+    job = (
+        db.query(BuildJob)
+        .filter(
+            BuildJob.course_id == course_id,
+            BuildJob.status.in_(["waiting", "running"]),
+        )
+        .order_by(BuildJob.id.desc())
+        .first()
+    )
+    if not job:
+        job = BuildJob(course_id=course_id, status="failed", phase="error")
+        db.add(job)
+        db.flush()
+    job.status = "failed"
+    job.phase = "error"
+    job.finished_at = utcnow()
+    db.add(
+        BuildEvent(
+            job_id=job.id,
+            agent="Orchestrator",
+            phase="error",
+            message=f"构建失败：{error[:200]}",
+            payload={"recoverable": True},
+        )
+    )
     db.commit()

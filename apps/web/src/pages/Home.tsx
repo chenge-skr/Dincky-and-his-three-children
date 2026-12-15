@@ -16,17 +16,43 @@ export default function Home() {
   const showForm = params.get("new") === "1";
 
   const [subject, setSubject] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [createProgress, setCreateProgress] = useState("");
   const [goal, setGoal] = useState("期末备考");
   const [mode, setMode] = useState<Mode>("steady");
   const [days, setDays] = useState(7);
   const [minutes, setMinutes] = useState(30);
   const [draft, setDraft] = useState("");
+  const [history, setHistory] = useState<string[]>([]);
+  const [clarifyDraft, setClarifyDraft] = useState("");
   const [intake, setIntake] = useState<IntakeResult | null>(null);
   const [parseError, setParseError] = useState("");
 
   const packs = useQuery({ queryKey: ["packs"], queryFn: () => api.packs() });
   const openForm = () => setParams({ new: "1" });
+
+  const addFiles = (selected: File[]) => {
+    if (!selected.length) return;
+    setFiles((previous) => {
+      const seen = new Set(
+        previous.map((item) => `${item.name}|${item.size}|${item.lastModified}`),
+      );
+      const next = [...previous];
+      for (const item of selected) {
+        const key = `${item.name}|${item.size}|${item.lastModified}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        next.push(item);
+      }
+      return next;
+    });
+  };
+
+  const removeFile = (index: number) => {
+    setFiles((previous) => previous.filter((_, i) => i !== index));
+  };
+
+  const totalFileBytes = files.reduce((sum, item) => sum + item.size, 0);
 
   const create = useMutation({
     mutationFn: async () => {
@@ -37,35 +63,53 @@ export default function Home() {
         mode,
         deadline_days: days,
         daily_minutes: minutes,
+        // 没选文件时走后台检索建课；选了文件则先同步建课再逐个上传，避免解析竞态。
+        async_build: files.length === 0,
       });
-      if (file) {
+      const failures: string[] = [];
+      for (let index = 0; index < files.length; index += 1) {
+        setCreateProgress(`正在上传 ${index + 1}/${files.length}：${files[index].name}`);
         try {
-          await api.upload(course.id, file);
-        } catch {
-          // 上传失败不阻塞建课，课程页会显示未解析提示
+          await api.upload(course.id, files[index]);
+        } catch (error) {
+          // 单个文件失败不阻塞其余资料和建课，失败列表带到建课页提示。
+          failures.push(`${files[index].name}：${String(error)}`);
         }
       }
-      return course;
+      setCreateProgress("");
+      return { course, failures };
     },
-    onSuccess: (course) => navigate(`/courses/${course.id}/build`),
+    onSuccess: ({ course, failures }) =>
+      navigate(`/courses/${course.id}/build`, { state: { uploadFailures: failures } }),
+    onError: () => setCreateProgress(""),
   });
 
   const parseText = useMutation({
-    mutationFn: (text: string) => api.parseIntake(text),
-    onSuccess: (result, text) => {
-      setSubject(result.subject || text);
+    mutationFn: (vars: { text: string; history?: string[] }) =>
+      api.parseIntake(vars.text, vars.history ?? []),
+    onSuccess: (result, vars) => {
+      setSubject(result.subject || "");
       setGoal(result.goal_type);
       setMode(result.mode);
       setDays(result.deadline_days);
       setMinutes(result.daily_minutes);
       setIntake(result);
       setParseError("");
-      setDraft("");
+      if (result.needs_clarification) {
+        setHistory([...(vars.history ?? []), vars.text]);
+        setClarifyDraft("");
+      } else {
+        setHistory([]);
+        setDraft("");
+        setClarifyDraft("");
+      }
       openForm();
     },
-    onError: (_error, text) => {
-      setSubject(text);
+    onError: (_error, vars) => {
+      if (!intake) setSubject(vars.text);
       setIntake(null);
+      setHistory([]);
+      setClarifyDraft("");
       setParseError("智能识别失败，已按原文填入“学什么”，请手动调整。");
       openForm();
     },
@@ -87,6 +131,8 @@ export default function Home() {
                     setSubject(p.subject);
                     setIntake(null);
                     setParseError("");
+                    setHistory([]);
+                    setClarifyDraft("");
                     openForm();
                   }}
                 className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 hover:border-slate-300"
@@ -105,6 +151,8 @@ export default function Home() {
                 setParams({});
                 setIntake(null);
                 setParseError("");
+                setHistory([]);
+                setClarifyDraft("");
               }}
               className="text-xs text-slate-400"
             >
@@ -130,6 +178,42 @@ export default function Home() {
           )}
           {parseError && (
             <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-700">{parseError}</p>
+          )}
+
+          {intake?.needs_clarification && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+              <p className="font-medium">还需要你补充一点</p>
+              {(intake.clarifying_questions ?? []).map((question) => (
+                <p key={question} className="mt-1">
+                  {question}
+                </p>
+              ))}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!clarifyDraft.trim() || parseText.isPending) return;
+                  parseText.mutate({ text: clarifyDraft.trim(), history });
+                }}
+                className="mt-2 flex gap-2"
+              >
+                <input
+                  value={clarifyDraft}
+                  onChange={(e) => setClarifyDraft(e.target.value)}
+                  placeholder="例如：线性代数"
+                  className="min-w-0 flex-1 rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!clarifyDraft.trim() || parseText.isPending}
+                  className="shrink-0 rounded-lg bg-slate-900 px-3 py-2 text-[11px] text-white disabled:opacity-40"
+                >
+                  {parseText.isPending ? "解析中…" : "补充"}
+                </button>
+              </form>
+              <p className="mt-2 text-[10px] text-amber-700">
+                也可以直接在下面手动填写“学什么”；补充的内容会结合上一轮重新解析。
+              </p>
+            </div>
           )}
 
           <label className="block rounded-2xl border border-slate-200 bg-white p-4">
@@ -209,25 +293,60 @@ export default function Home() {
             资料可以先不传。系统会用预置课包与公开大纲匹配，缺什么会在覆盖矩阵里标出来。
           </p>
 
-          <label className="block rounded-2xl border border-dashed border-slate-300 bg-white p-4">
+          <div className="block rounded-2xl border border-dashed border-slate-300 bg-white p-4">
             <span className="text-xs font-medium text-slate-600">
-              上传你的资料（可选，支持 PPT / PPTX / PDF / MP4 视频）
+              上传你的资料（可选，可多选；支持常见学习资料格式和视频）
             </span>
             <p className="mt-1 text-[11px] leading-5 text-slate-400">
-              把现有课件、讲义或录播课传进来，系统会解析成文本片段，作为这门课的依据；不传也可以先开始。
+              PDF / Word（doc、docx）/ PPT（ppt、pptx）/ Markdown / TXT / HTML / CSV / Excel（xls、xlsx）和视频均可；一次可选多个，也能分几次追加。
             </p>
             <input
               type="file"
-              accept=".ppt,.pptx,.pdf,.mp4,.mov,.webm,.mkv"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              multiple
+              accept=".pdf,.doc,.docx,.ppt,.pptx,.md,.markdown,.txt,.html,.htm,.csv,.xlsx,.xls,.mp4,.mov,.webm,.mkv"
+              onChange={(e) => {
+                addFiles(Array.from(e.target.files ?? []));
+                e.target.value = "";
+              }}
               className="mt-2 block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-[11px] file:text-white"
             />
-            {file && (
-              <p className="mt-1 text-[11px] text-slate-500">
-                已选：{file.name}（{(file.size / 1024 / 1024).toFixed(1)} MB）
-              </p>
+            {files.length > 0 && (
+              <div className="mt-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] text-slate-500">
+                    已选 {files.length} 份资料，共 {(totalFileBytes / 1024 / 1024).toFixed(1)} MB
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setFiles([])}
+                    className="text-[11px] text-slate-400 hover:text-rose-500"
+                  >
+                    清空
+                  </button>
+                </div>
+                <div className="mt-2 space-y-1.5">
+                  {files.map((item, index) => (
+                    <div
+                      key={`${item.name}-${item.size}-${item.lastModified}-${index}`}
+                      className="flex items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5 text-[11px]"
+                    >
+                      <span className="min-w-0 flex-1 truncate text-slate-600">{item.name}</span>
+                      <span className="shrink-0 text-slate-400">
+                        {(item.size / 1024 / 1024).toFixed(1)} MB
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeFile(index)}
+                        className="shrink-0 text-slate-400 hover:text-rose-500"
+                      >
+                        移除
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
-          </label>
+          </div>
 
           {create.isError && (
             <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-600">
@@ -243,7 +362,7 @@ export default function Home() {
             onSubmit={(e) => {
               e.preventDefault();
               if (!draft.trim() || parseText.isPending) return;
-              parseText.mutate(draft.trim());
+              parseText.mutate({ text: draft.trim(), history: [] });
             }}
             className="flex items-end gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm"
           >
@@ -276,7 +395,7 @@ export default function Home() {
             disabled={create.isPending}
             className="w-full rounded-xl bg-slate-900 py-3 text-sm font-medium text-white disabled:opacity-40"
           >
-            {create.isPending ? "正在编课…" : "开始"}
+            {create.isPending ? createProgress || "正在编课…" : "开始"}
           </button>
         )}
       </div>

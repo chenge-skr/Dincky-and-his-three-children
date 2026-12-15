@@ -1,15 +1,43 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 
 export default function Build() {
   const { courseId } = useParams();
   const id = Number(courseId);
   const navigate = useNavigate();
-  const build = useQuery({ queryKey: ["build", id], queryFn: () => api.build(id) });
-  const traces = useQuery({ queryKey: ["traces", id], queryFn: () => api.traces(id) });
+  const location = useLocation();
+  const queryClient = useQueryClient();
   const [visible, setVisible] = useState(0);
+  const uploadFailures =
+    (location.state as { uploadFailures?: string[] } | null)?.uploadFailures ?? [];
+
+  const build = useQuery({
+    queryKey: ["build", id],
+    queryFn: () => api.build(id),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data) return 1000;
+      if (data.ready || data.status === "failed") return false;
+      return 1000;
+    },
+  });
+  const traces = useQuery({
+    queryKey: ["traces", id],
+    queryFn: () => api.traces(id),
+    refetchInterval: () =>
+      build.data && build.data.status !== "ready" && build.data.status !== "failed"
+        ? 1500
+        : false,
+  });
+  const retry = useMutation({
+    mutationFn: () => api.retryBuild(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["build", id] });
+      queryClient.invalidateQueries({ queryKey: ["traces", id] });
+    },
+  });
 
   useEffect(() => {
     if (!build.data?.steps?.length) return;
@@ -23,14 +51,60 @@ export default function Build() {
     }
   }, [build.data, visible, navigate, id]);
 
+  if (build.isLoading) {
+    return (
+      <div className="mx-auto flex min-h-full max-w-[430px] items-center justify-center bg-slate-50 px-5">
+        <p className="text-sm text-slate-400">正在读取构建进度…</p>
+      </div>
+    );
+  }
+  if (build.isError || !build.data) {
+    return (
+      <div className="mx-auto flex min-h-full max-w-[430px] flex-col items-center justify-center gap-3 bg-slate-50 px-5 text-center">
+        <p className="text-sm text-red-500">构建进度加载失败</p>
+        <button
+          onClick={() => build.refetch()}
+          className="rounded-xl bg-slate-900 px-4 py-2 text-xs text-white"
+        >
+          重新加载
+        </button>
+      </div>
+    );
+  }
+
+  const data = build.data;
+  const working = data.status !== "ready" && data.status !== "failed";
+
   return (
-    <div className="mx-auto flex min-h-full max-w-[430px] flex-col bg-slate-50 px-5 pt-16">
+    <div className="mx-auto flex min-h-full max-w-[430px] flex-col bg-slate-50 px-5 pt-16 pb-12">
       <p className="text-xs tracking-widest text-slate-400">正在编课</p>
       <h1 className="mt-2 text-2xl font-semibold text-slate-900">三步就绪后开始学习</h1>
       <p className="mt-1 text-sm text-slate-500">首关准备好就能学，其余内容后台继续补。</p>
 
+      {working && (
+        <p className="mt-4 rounded-xl bg-blue-50 px-3 py-2 text-[11px] leading-5 text-blue-700">
+          后台构建中（阶段：{data.job_phase ?? "准备中"}），页面会自动刷新，不需要保持强制等待。
+        </p>
+      )}
+
+      {uploadFailures.length > 0 && (
+        <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-[11px] leading-5 text-amber-800">
+          <p className="font-medium">部分资料上传失败</p>
+          <ul className="mt-1 space-y-1">
+            {uploadFailures.map((failure, index) => (
+              <li key={`${failure}-${index}`} className="break-words">
+                {failure}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-amber-700">
+            课程已创建；可到课程页的“我的资料”里重新上传失败的文件。
+          </p>
+        </div>
+      )}
+
       <div className="mt-6 space-y-2">
-        {(build.data?.steps ?? []).map((step, i) => {
+        {(data.steps ?? []).map((step, i) => {
           const done = i < visible;
           return (
             <div
@@ -52,6 +126,33 @@ export default function Build() {
           );
         })}
       </div>
+
+      {data.status === "failed" && (
+        <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4">
+          <p className="text-sm font-medium text-red-800">构建失败</p>
+          <p className="mt-1 break-words text-[11px] leading-5 text-red-700">
+            {data.job_error || "后台任务失败"}
+          </p>
+          {data.retryable && (
+            <button
+              onClick={() => retry.mutate()}
+              disabled={retry.isPending}
+              className="mt-3 w-full rounded-xl bg-slate-900 py-2.5 text-xs font-medium text-white disabled:opacity-40"
+            >
+              {retry.isPending ? "正在重新排队…" : "重试构建"}
+            </button>
+          )}
+          {retry.isError && (
+            <p className="mt-2 text-[11px] text-red-600">重试失败：{String(retry.error)}</p>
+          )}
+        </div>
+      )}
+
+      {data.ready && (
+        <p className="mt-4 rounded-xl bg-emerald-50 px-3 py-2 text-[11px] text-emerald-700">
+          首关已就绪，即将自动进入课程。
+        </p>
+      )}
 
       {traces.data && traces.data.length > 0 && (
         <div className="mt-6 space-y-2">

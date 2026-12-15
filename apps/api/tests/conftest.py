@@ -1,5 +1,19 @@
-"""测试隔离：即使本地 .env 填了真实 key，也强制走离线路径，避免测试花钱/依赖网络。"""
+"""测试隔离：即使本地 .env 填了真实 key，也强制走离线路径，避免测试花钱/依赖网络。
+
+数据库也使用独立的 data/test_app.db，测试运行会重置它，但不碰本地体验库 data/app.db。
+"""
 import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+TEST_DB = ROOT / "data" / "test_app.db"
+# 每次 pytest 会话从干净测试库开始。
+for suffix in ("", "-wal", "-shm"):
+    try:
+        Path(str(TEST_DB) + suffix).unlink()
+    except FileNotFoundError:
+        pass
+os.environ["APP_DB_PATH"] = str(TEST_DB)
 
 os.environ.setdefault("DEEPSEEK_API_KEY", "")
 os.environ.setdefault("SEARCH_PROVIDER", "")

@@ -19,6 +19,16 @@ export default function Evidence() {
   const pageH = ev.page_h ?? 842;
   const locator = ev.locator ?? {};
   const isWeb = locator.kind === "web";
+  const isDocument = !isWeb && ev.page == null && Boolean(locator.kind);
+  const documentKind: Record<string, string> = {
+    docx: "Word 文档",
+    doc: "Word 文档",
+    markdown: "Markdown 文档",
+    text: "文本资料",
+    html: "HTML 文档",
+    csv: "CSV 表格",
+    xlsx: "Excel 表格",
+  };
   const quote = String(locator.quote ?? "");
   const hasQuote = Boolean(quote) && ev.text.includes(quote);
   const [before, after] = hasQuote ? ev.text.split(quote, 2) : ["", ""];
@@ -32,7 +42,11 @@ export default function Evidence() {
       <p className="mt-1 text-xs text-slate-500">
         {isWeb
           ? "网页来源 · 引用定位到句子锚点"
-          : `第 ${ev.page ?? "—"} 页 · 引用已经定位到页内那一块`}
+          : ev.page != null
+            ? `第 ${ev.page} 页 · 引用已经定位到页内那一块`
+            : isDocument
+              ? "文档来源 · 引用定位到章节/段落/表格"
+              : "来源定位"}
       </p>
 
       {isWeb ? (
@@ -51,6 +65,21 @@ export default function Evidence() {
               {ev.resource_url}
             </a>
           )}
+        </div>
+      ) : isDocument ? (
+        <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow">
+          <p className="text-[11px] text-slate-400">文档来源</p>
+          <p className="mt-1 text-sm font-medium text-slate-800">
+            {ev.resource_title || "文档资料"}
+          </p>
+          <p className="mt-1 text-[11px] leading-5 text-slate-500">
+            {documentKind[locator.kind ?? ""] ?? "文档"}
+            {locator.section != null ? ` · 第 ${locator.section} 节` : ""}
+            {locator.paragraph != null ? ` · 段落 ${locator.paragraph}` : ""}
+            {locator.table != null ? ` · 表格 ${locator.table}` : ""}
+            {locator.sheet ? ` · 工作表「${locator.sheet}」` : ""}
+            {locator.heading ? ` · ${locator.heading}` : ""}
+          </p>
         </div>
       ) : ev.image_url ? (
         <div

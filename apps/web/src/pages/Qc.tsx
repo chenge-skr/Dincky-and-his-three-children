@@ -7,7 +7,7 @@ const DECISION_LABEL: Record<string, string> = {
   pass: "通过（答案被支持）",
   repair: "需修补",
   reject: "驳回",
-  inconclusive: "结论不足",
+  inconclusive: "需人工复核（规则无法判断）",
 };
 
 const DEFECT_LABEL: Record<string, string> = {

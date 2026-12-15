@@ -14,6 +14,7 @@ import type {
   IntakeResult,
   Mastery,
   MessageItem,
+  NextStageResult,
   PackInfo,
   Mode,
   Plan,
@@ -52,23 +53,28 @@ export const api = {
     mode: Mode;
     deadline_days: number;
     daily_minutes: number;
+    async_build?: boolean;
   }) =>
     request<Course>("/courses", { method: "POST", body: JSON.stringify(body) }),
 
-  parseIntake: (text: string) =>
+  parseIntake: (text: string, history: string[] = []) =>
     request<IntakeResult>("/intake/parse", {
       method: "POST",
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, history }),
     }),
 
   course: (id: number) => request<Course>(`/courses/${id}`),
   courses: () => request<Course[]>("/courses"),
   build: (id: number) => request<BuildInfo>(`/courses/${id}/build`),
+  retryBuild: (id: number) =>
+    request<BuildInfo>(`/courses/${id}/build/retry`, { method: "POST" }),
   plan: (id: number) => request<Plan>(`/courses/${id}/plan`),
   stages: (id: number) => request<Stages>(`/courses/${id}/stages`),
   coverage: (id: number) => request<Coverage>(`/courses/${id}/coverage`),
   mastery: (id: number) => request<Mastery>(`/courses/${id}/mastery`),
   current: (id: number) => request<Current>(`/courses/${id}/current`),
+  selectNextStage: (id: number) =>
+    request<NextStageResult>(`/courses/${id}/next-stage/select`, { method: "POST" }),
   summary: (id: number, stageId: number) =>
     request<StageSummary>(`/courses/${id}/stages/${stageId}/summary`),
 

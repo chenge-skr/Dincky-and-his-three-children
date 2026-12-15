@@ -19,6 +19,9 @@ export interface IntakeResult {
   matched_pack: string | null;
   notes: string[];
   source: string;
+  missing_fields?: string[];
+  clarifying_questions?: string[];
+  needs_clarification?: boolean;
 }
 
 export interface PlanConcept {
@@ -61,6 +64,15 @@ export interface Stages {
   course_id: number;
   cursor: number;
   stages: StageItem[];
+}
+
+export interface NextStageResult {
+  stage_id: number | null;
+  concept_code: string | null;
+  concept_name: string | null;
+  reason: string;
+  info: number;
+  reordered: boolean;
 }
 
 export interface CoverageRow {
@@ -200,6 +212,8 @@ export interface ResourceItem {
   kind: string;
   title: string;
   evidences: number;
+  note?: string | null;
+  parser?: string | null;
 }
 
 export interface UploadResult {
@@ -208,6 +222,9 @@ export interface UploadResult {
   matched: Record<string, number>;
   unmatched: number;
   concepts_created: number;
+  incremental?: boolean;
+  deduplicated?: boolean;
+  warning?: string | null;
 }
 
 export interface BuildStep {
@@ -223,6 +240,10 @@ export interface BuildInfo {
   steps: BuildStep[];
   first_stage_id: number | null;
   ready: boolean;
+  job_status?: string | null;
+  job_phase?: string | null;
+  job_error?: string | null;
+  retryable?: boolean;
 }
 
 export interface SwapResult {
@@ -347,7 +368,20 @@ export interface EvidenceItem {
   image_url: string | null;
   page_w: number | null;
   page_h: number | null;
-  locator?: { kind?: string; url?: string; title?: string; quote?: string } & Record<string, unknown>;
+  locator?: {
+    kind?: string;
+    url?: string;
+    title?: string;
+    quote?: string;
+    section?: number;
+    heading?: string;
+    paragraph?: number;
+    table?: number;
+    sheet?: string;
+    row?: number;
+    level?: number;
+    tag?: string;
+  } & Record<string, unknown>;
   resource_title?: string | null;
   resource_url?: string | null;
 }

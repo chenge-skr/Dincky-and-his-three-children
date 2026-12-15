@@ -12,6 +12,7 @@ class CourseCreate(BaseModel):
     mode: str = Field(default="steady", pattern="^(fast|steady|deep)$")
     deadline_days: int = Field(default=7, ge=1, le=60)
     daily_minutes: int = Field(default=30, ge=5, le=240)
+    async_build: bool = False
 
 
 class CourseOut(BaseModel):
@@ -30,6 +31,8 @@ class CourseOut(BaseModel):
 
 class IntakeIn(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
+    history: list[str] = Field(default_factory=list, max_length=20)
+    clarify: bool = True
 
 
 class IntakeOut(BaseModel):
@@ -41,6 +44,9 @@ class IntakeOut(BaseModel):
     matched_pack: str | None = None
     notes: list[str] = []
     source: str = "rules"
+    missing_fields: list[str] = []
+    clarifying_questions: list[str] = []
+    needs_clarification: bool = False
 
 
 class ConceptPlan(BaseModel):
@@ -133,6 +139,15 @@ class StageSummaryOut(BaseModel):
     next_stage_id: int | None = None
 
 
+class NextStageOut(BaseModel):
+    stage_id: int | None = None
+    concept_code: str | None = None
+    concept_name: str | None = None
+    reason: str
+    info: float = 0.0
+    reordered: bool = False
+
+
 class CueOut(BaseModel):
     id: int
     t_start: int
@@ -186,6 +201,8 @@ class ResourceOut(BaseModel):
     kind: str
     title: str
     evidences: int = 0
+    note: str | None = None
+    parser: str | None = None
 
 
 class ResourcesOut(BaseModel):
@@ -199,6 +216,9 @@ class UploadOut(BaseModel):
     matched: dict[str, int]
     unmatched: int
     concepts_created: int = 0
+    incremental: bool = False
+    deduplicated: bool = False
+    warning: str | None = None
 
 
 class ConceptOut(BaseModel):
@@ -262,6 +282,10 @@ class BuildOut(BaseModel):
     steps: list[BuildStep]
     first_stage_id: int | None = None
     ready: bool
+    job_status: str | None = None
+    job_phase: str | None = None
+    job_error: str | None = None
+    retryable: bool = False
 
 
 class SwapOut(BaseModel):

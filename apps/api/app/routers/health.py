@@ -1,8 +1,11 @@
 import os
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
 from ..core.config import ROOT
+from ..core.db import get_db
+from ..services import metrics as metrics_service
 
 router = APIRouter()
 
@@ -39,3 +42,10 @@ def config_status():
             str(p) for p in (ROOT / ".env", ROOT / "apps" / "api" / ".env") if p.exists()
         ],
     }
+
+
+@router.get("/metrics")
+@router.get("/health/metrics")
+def metrics_snapshot(db: Session = Depends(get_db)):
+    """运行/评测指标（不暴露 key 与用户文件内容）。"""
+    return metrics_service.snapshot(db)

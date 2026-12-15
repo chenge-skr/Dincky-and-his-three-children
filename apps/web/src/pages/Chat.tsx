@@ -62,6 +62,14 @@ export default function Chat() {
 
         {messages.data?.map((m) => {
           const declined = Boolean(m.meta?.declined);
+          const citations = Array.isArray(m.meta?.citations)
+            ? (m.meta.citations as Array<{
+                evidence_id: number;
+                kind?: string;
+                page?: number | null;
+                t_start?: number | null;
+              }>)
+            : [];
           return (
             <div key={m.id} className={`flex gap-2 ${m.role === "user" ? "justify-end" : ""}`}>
               {m.role !== "user" && (
@@ -78,7 +86,26 @@ export default function Chat() {
                       : "rounded-tl-sm bg-white text-slate-700 shadow-sm"
                 }`}
               >
-                {m.content}
+                <p className="whitespace-pre-wrap">{m.content}</p>
+                {citations.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {citations.map((citation) => (
+                      <button
+                        key={`${m.id}-${citation.evidence_id}`}
+                        onClick={() =>
+                          navigate(`/courses/${id}/evidence/${citation.evidence_id}`)
+                        }
+                        className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10px] text-blue-700"
+                      >
+                        {citation.kind === "page" && citation.page
+                          ? `第 ${citation.page} 页`
+                          : citation.t_start != null
+                            ? `视频 ${citation.t_start}ms`
+                            : "查看依据"}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           );
