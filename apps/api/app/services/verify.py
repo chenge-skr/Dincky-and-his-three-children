@@ -12,13 +12,15 @@ from .debate import arithmetic_defects, quote_hit
 GATES = ["structure", "citation", "numeric", "solver", "debate"]
 
 
-def _dimensions() -> set[str]:
+def _dimensions(allowed: list[str] | None = None) -> set[str]:
+    if allowed:
+        return set(allowed)
     from .catalog import DIMENSIONS
 
     return set(DIMENSIONS)
 
 
-def _structure_defects(question: dict) -> list[dict]:
+def _structure_defects(question: dict, dimensions: list[str] | None = None) -> list[dict]:
     defects: list[dict] = []
     if not str(question.get("stem") or "").strip():
         defects.append({"gate": "structure", "type": "stem_missing"})
@@ -47,7 +49,7 @@ def _structure_defects(question: dict) -> list[dict]:
                         "option": option.get("id"),
                     }
                 )
-    if question.get("dimension") not in _dimensions():
+    if question.get("dimension") not in _dimensions(dimensions):
         defects.append({"gate": "structure", "type": "invalid_dimension"})
     return defects
 
@@ -71,9 +73,15 @@ def _numeric_defects(question: dict) -> list[dict]:
     return defects
 
 
-def evaluate(question: dict, evidence: list[dict], solver=None, debate=None) -> dict:
+def evaluate(
+    question: dict,
+    evidence: list[dict],
+    solver=None,
+    debate=None,
+    dimensions: list[str] | None = None,
+) -> dict:
     """全部检查一次跑完。solver/debate 为可调用；返回 True/False/None 或裁决 dict。"""
-    defects = _structure_defects(question)
+    defects = _structure_defects(question, dimensions)
     defects += _citation_defects(question, evidence)
     defects += _numeric_defects(question)
     if not defects and solver is not None:
@@ -94,7 +102,9 @@ def evaluate(question: dict, evidence: list[dict], solver=None, debate=None) -> 
     return {"ok": not defects, "defects": defects}
 
 
-def _patch(question: dict) -> tuple[dict | None, list[str]]:
+def _patch(
+    question: dict, dimensions: list[str] | None = None
+) -> tuple[dict | None, list[str]]:
     """最小补丁：只修规则能确定的缺陷，不编造选项与证据。"""
     q = deepcopy(question)
     operations: list[str] = []
@@ -123,8 +133,8 @@ def _patch(question: dict) -> tuple[dict | None, list[str]]:
             option["error_cause"] = "missed_concept"
             operations.append(f"fill_error_cause:{option.get('id')}")
 
-    if q.get("dimension") not in _dimensions():
-        q["dimension"] = "概念辨析"
+    if q.get("dimension") not in _dimensions(dimensions):
+        q["dimension"] = (dimensions or ["概念辨析"])[0]
         operations.append("default_dimension")
     if q.get("options") != options:
         q["options"] = options
@@ -139,15 +149,16 @@ def counterfactual_repair(
     solver=None,
     debate=None,
     max_rounds: int = 2,
+    dimensions: list[str] | None = None,
 ) -> dict:
     """缺陷 → 最小补丁 → 重跑全部检查；最多两轮。"""
     current = deepcopy(question)
     log: list[dict] = []
-    report = evaluate(current, evidence, solver, debate)
+    report = evaluate(current, evidence, solver, debate, dimensions)
     rounds = 0
     while not report["ok"] and rounds < max_rounds:
         before = sorted({d["type"] for d in report["defects"]})
-        patched, operations = _patch(current)
+        patched, operations = _patch(current, dimensions)
         if not patched or not operations:
             break
         rounds += 1
@@ -160,7 +171,7 @@ def counterfactual_repair(
             }
         )
         current = patched
-        report = evaluate(current, evidence, solver, debate)
+        report = evaluate(current, evidence, solver, debate, dimensions)
 
     if not report["ok"]:
         log.append(

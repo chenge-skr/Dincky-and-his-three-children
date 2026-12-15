@@ -33,6 +33,8 @@ class Course(Base):
     daily_minutes: Mapped[int] = mapped_column(Integer, default=30)
     pack_id: Mapped[str] = mapped_column(String(64), default="")
     status: Mapped[str] = mapped_column(String(16), default="ready")
+    content_version: Mapped[int] = mapped_column(Integer, default=1)
+    content_frozen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     build_steps: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -168,6 +170,8 @@ class Question(Base):
     derivation: Mapped[dict] = mapped_column(JSON, default=dict)  # 参考推导：givens + steps
     citations: Mapped[list] = mapped_column(JSON, default=list)  # 引用定位器（evidence_id/page/bbox/quote）
     repair_log: Mapped[list] = mapped_column(JSON, default=list)  # 反事实修复与冲突辩论记录
+    review_status: Mapped[str] = mapped_column(String(16), default="approved")
+    version: Mapped[int] = mapped_column(Integer, default=1)
 
 
 class Attempt(Base):
@@ -334,4 +338,69 @@ class SourceDiff(Base):
     field: Mapped[str] = mapped_column(String(24))
     values: Mapped[list] = mapped_column(JSON, default=list)
     sources: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class CourseGoal(Base):
+    """课程目标与验收口径：目标一旦确定，能力维度和过关标准保持稳定。"""
+
+    __tablename__ = "course_goals"
+
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), primary_key=True)
+    goal_type: Mapped[str] = mapped_column(String(32), default="期末备考")
+    acceptance: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    dimensions: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Conversation(Base):
+    """每门课一条长期对话；消息本身按 course_id 归属。"""
+
+    __tablename__ = "conversations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
+    title: Mapped[str] = mapped_column(String(120), default="课程对话")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Review(Base):
+    """复习队列（知识点/题目到期提醒）；不依赖模型自信。"""
+
+    __tablename__ = "reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
+    concept_code: Mapped[str] = mapped_column(String(32))
+    question_id: Mapped[int | None] = mapped_column(ForeignKey("questions.id"), nullable=True)
+    due_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    completed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class EventReceipt(Base):
+    """客户端事件唯一标识：重复提交不重复写 Attempt/Ledger。"""
+
+    __tablename__ = "event_receipts"
+
+    event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(24), default="event")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class SearchJob(Base):
+    """逐知识点检索任务：讲解/例题/练习/视频分别记录状态与来源。"""
+
+    __tablename__ = "search_jobs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
+    concept_code: Mapped[str] = mapped_column(String(32), default="")
+    task: Mapped[str] = mapped_column(String(24), default="concept")
+    query: Mapped[str] = mapped_column(Text, default="")
+    provider: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(24), default="queued")
+    results: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

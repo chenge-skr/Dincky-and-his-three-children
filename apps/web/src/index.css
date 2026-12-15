@@ -1,9 +1,63 @@
 @import "tailwindcss";
 
+@theme {
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+  --text-base: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 1.875rem;
+  --text-3xl: 2.375rem;
+
+  --color-white: #fffdf8;
+  --color-slate-50: #f6f2e9;
+  --color-slate-100: #ece6da;
+  --color-slate-200: #e4ddcf;
+  --color-slate-300: #cbc2b1;
+  --color-slate-400: #9a978a;
+  --color-slate-500: #70766d;
+  --color-slate-600: #525e55;
+  --color-slate-700: #3b4a40;
+  --color-slate-800: #283a30;
+  --color-slate-900: #17352a;
+  --color-slate-950: #0f241c;
+
+  --color-blue-50: #eef5f0;
+  --color-blue-100: #dfede5;
+  --color-blue-200: #c4dccf;
+  --color-blue-300: #a2c5b3;
+  --color-blue-400: #7ca88f;
+  --color-blue-500: #5b8b73;
+  --color-blue-600: #3d715c;
+  --color-blue-700: #2e5a49;
+  --color-blue-800: #24483a;
+  --color-blue-900: #1b372d;
+
+  --color-emerald-50: #eef5f0;
+  --color-emerald-200: #c7dbd0;
+  --color-emerald-600: #3f715e;
+  --color-emerald-700: #2e5a49;
+  --color-emerald-800: #24483a;
+
+  --color-amber-50: #f4f0df;
+  --color-amber-100: #ebe3c7;
+  --color-amber-200: #dbd0ab;
+  --color-amber-700: #7b5e2a;
+  --color-amber-800: #5f491f;
+  --color-amber-900: #473613;
+
+  --color-red-50: #fbf0eb;
+  --color-red-200: #e8c3b6;
+  --color-red-500: #b4543e;
+  --color-red-600: #9a402c;
+  --color-red-700: #7e3222;
+  --color-red-800: #62261a;
+}
+
 :root {
   font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
-  color: #0f172a;
-  background: #f1f5f9;
+  color: #17352a;
+  background: #f5f1e8;
 }
 
 html,
@@ -14,7 +68,29 @@ body,
 
 body {
   margin: 0;
+  font-size: 17px;
   -webkit-font-smoothing: antialiased;
+}
+
+/* 项目中仍有少量绝对像素字号，统一上移一档，避免它们比正文小太多。 */
+[class~="text-[10px]"] {
+  font-size: 12px;
+}
+
+[class~="text-[11px]"] {
+  font-size: 13px;
+}
+
+[class~="text-[12px]"] {
+  font-size: 14px;
+}
+
+[class~="text-[13px]"] {
+  font-size: 15px;
+}
+
+[class~="text-[15px]"] {
+  font-size: 17px;
 }
 
 button {

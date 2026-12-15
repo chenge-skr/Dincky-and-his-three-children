@@ -14,6 +14,8 @@ import Handoff from "./pages/Handoff";
 import Stage from "./pages/Stage";
 import Chat from "./pages/Chat";
 import Terms from "./pages/Terms";
+import Reviews from "./pages/Reviews";
+import Report from "./pages/Report";
 import Shell from "./components/Shell";
 import "./index.css";
 
@@ -41,6 +43,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="/courses/:courseId/derive" element={<Derive />} />
             <Route path="/courses/:courseId/calibration" element={<CalibrationPage />} />
             <Route path="/courses/:courseId/terms" element={<Terms />} />
+            <Route path="/courses/:courseId/reviews" element={<Reviews />} />
+            <Route path="/courses/:courseId/report" element={<Report />} />
             <Route path="/courses/:courseId/evidence/:evidenceId" element={<Evidence />} />
           </Route>
           <Route path="/courses/:courseId/stage/:stageId" element={<Stage />} />

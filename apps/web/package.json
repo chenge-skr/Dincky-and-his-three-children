@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host",
     "build": "tsc --noEmit -p tsconfig.json && vite build",
-    "preview": "vite preview --host"
+    "preview": "vite preview --host",
+    "test:e2e": "node ../../scripts/e2e_smoke.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.59.0",

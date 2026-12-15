@@ -3,7 +3,9 @@ import type {
   BuildInfo,
   Calibration,
   Debate,
+  CleanupPreview,
   DiffItem,
+  DraftsInfo,
   DerivationResult,
   Course,
   Coverage,
@@ -12,6 +14,7 @@ import type {
   DeleteCourseResult,
   EventResponse,
   EvidenceItem,
+  GoalInfo,
   IntakeResult,
   Mastery,
   MessageItem,
@@ -23,6 +26,8 @@ import type {
   QaResponse,
   ShareDoc,
   ResourceItem,
+  ReportInfo,
+  Reviews,
   StageSummary,
   Stages,
   SwapResult,
@@ -66,6 +71,7 @@ export const api = {
     }),
 
   course: (id: number) => request<Course>(`/courses/${id}`),
+  goal: (id: number) => request<GoalInfo>(`/courses/${id}/goal`),
   deleteCourse: (id: number) =>
     request<DeleteCourseResult>(`/courses/${id}`, { method: "DELETE" }),
   courses: () => request<Course[]>("/courses"),
@@ -90,8 +96,20 @@ export const api = {
       selected?: string;
       help_level?: number;
       playback_ms?: number;
+      event_id?: string;
+      review?: boolean;
     },
-  ) => request<EventResponse>(`/courses/${id}/events`, { method: "POST", body: JSON.stringify(body) }),
+  ) => {
+    const eventId =
+      body.event_id ??
+      (typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    return request<EventResponse>(`/courses/${id}/events`, {
+      method: "POST",
+      body: JSON.stringify({ ...body, event_id: eventId }),
+    });
+  },
 
   videos: (courseId: number) =>
     request<{ videos: VideoItem[] }>(`/courses/${courseId}/videos`).then((r) => r.videos),
@@ -110,6 +128,15 @@ export const api = {
 
   swapSource: (courseId: number, conceptCode: string) =>
     request<SwapResult>(`/courses/${courseId}/coverage/${conceptCode}/swap`, { method: "POST" }),
+  swapVideo: (courseId: number, conceptCode: string) =>
+    request<SwapResult>(`/courses/${courseId}/coverage/${conceptCode}/video-swap`, {
+      method: "POST",
+    }),
+  skipCoverage: (courseId: number, conceptCode: string) =>
+    request<{ status: string; concept_code: string }>(
+      `/courses/${courseId}/coverage/${conceptCode}/skip`,
+      { method: "POST" },
+    ),
   today: (courseId: number) => request<TodayInfo>(`/courses/${courseId}/today`),
   questions: (courseId: number) =>
     request<{ questions: QuestionBrief[] }>(`/courses/${courseId}/questions`).then((r) => r.questions),
@@ -151,6 +178,30 @@ export const api = {
     request<TermsResponse>(
       `/courses/${courseId}/terms${refresh ? "?refresh=true" : ""}`,
     ),
+  reviews: (courseId: number) => request<Reviews>(`/courses/${courseId}/reviews`),
+  drafts: (courseId: number) => request<DraftsInfo>(`/courses/${courseId}/drafts`),
+  cleanupPreview: (courseId: number) =>
+    request<CleanupPreview>(`/courses/${courseId}/structure/cleanup`),
+  cleanupApply: (courseId: number) =>
+    request<{ merged_groups: number; merged_stages: number }>(
+      `/courses/${courseId}/structure/cleanup`,
+      { method: "POST" },
+    ),
+  freezeContent: (courseId: number) =>
+    request<{ status: string; content_version: number }>(
+      `/courses/${courseId}/content/freeze`,
+      { method: "POST" },
+    ),
+  approveDraft: (courseId: number, questionId: number) =>
+    request<{ status: string; content_version: number }>(
+      `/courses/${courseId}/drafts/${questionId}/approve`,
+      { method: "POST" },
+    ),
+  rejectDraft: (courseId: number, questionId: number) =>
+    request<{ status: string }>(`/courses/${courseId}/drafts/${questionId}/reject`, {
+      method: "POST",
+    }),
+  report: (courseId: number) => request<ReportInfo>(`/courses/${courseId}/report`),
   diffs: (courseId: number) =>
     request<{ diffs: DiffItem[] }>(`/courses/${courseId}/diffs`).then((r) => r.diffs),
   traces: (courseId: number) =>

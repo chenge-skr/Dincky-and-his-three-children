@@ -11,7 +11,9 @@ from ..models.entities import (
     Card,
     Concept,
     ConceptEdge,
+    Conversation,
     Course,
+    CourseGoal,
     Evidence,
     Question,
     Resource,
@@ -23,6 +25,71 @@ from ..models.entities import (
 from .planner import build_plan
 
 DIMENSIONS = ["概念辨析", "关系建模", "计算推导", "错因纠正", "迁移应用"]
+GOAL_PROFILES = {
+    "期末备考": {
+        "acceptance": "能独立完成本课程期末范围的检查题，并说明理由。",
+        "dimensions": list(DIMENSIONS),
+    },
+    "考研": {
+        "acceptance": "能独立完成考研难度的综合题，并写出可核验的推导步骤。",
+        "dimensions": [*DIMENSIONS, "证明推理"],
+    },
+    "补基础": {
+        "acceptance": "能说清基础概念并完成基础变式题，不只记住结论。",
+        "dimensions": [*DIMENSIONS, "基础运算"],
+    },
+    "就业": {
+        "acceptance": "能完成可操作的任务，并在新场景中迁移应用。",
+        "dimensions": [*DIMENSIONS, "实操应用"],
+    },
+}
+
+
+def goal_profile(goal_type: str) -> dict:
+    return GOAL_PROFILES.get(goal_type, GOAL_PROFILES["期末备考"])
+
+
+def course_dimensions(db, course: Course) -> list[str]:
+    row = ensure_goal(db, course)
+    return list(row.dimensions or DIMENSIONS)
+
+
+def ensure_goal(db, course: Course) -> CourseGoal:
+    row = db.get(CourseGoal, course.id)
+    if row is None:
+        profile = goal_profile(course.goal_type)
+        row = CourseGoal(
+            course_id=course.id,
+            goal_type=course.goal_type,
+            acceptance=profile["acceptance"],
+            dimensions=list(profile["dimensions"]),
+        )
+        db.add(row)
+        db.flush()
+    return row
+
+
+def ensure_conversation(db, course: Course) -> Conversation:
+    row = (
+        db.query(Conversation)
+        .filter_by(course_id=course.id)
+        .order_by(Conversation.id)
+        .first()
+    )
+    if row is None:
+        row = Conversation(course_id=course.id, title=f"{course.subject} · 课程对话")
+        db.add(row)
+        db.flush()
+    return row
+
+
+def ensure_all_course_contexts(db) -> None:
+    for course in db.query(Course).all():
+        ensure_goal(db, course)
+        ensure_conversation(db, course)
+        if course.pack_id and course.pack_id != "custom" and course.content_frozen_at is None:
+            course.content_frozen_at = utcnow()
+    db.commit()
 
 
 def load_pack(pack_id: str = "probability-v1") -> dict:
@@ -51,21 +118,30 @@ def list_packs() -> list[dict]:
 
 
 def create_course_from_pack(
-    db, pack_id: str, mode: str, deadline_days: int, daily_minutes: int
+    db,
+    pack_id: str,
+    mode: str,
+    deadline_days: int,
+    daily_minutes: int,
+    goal_type: str | None = None,
 ) -> Course:
     pack = load_pack(pack_id)
     t0 = time.perf_counter()
     course = Course(
         subject=pack["subject"],
-        goal_type=pack["goal_type"],
+        goal_type=(goal_type or "").strip() or pack["goal_type"],
         mode=mode,
         deadline_days=deadline_days,
         daily_minutes=daily_minutes,
         pack_id=pack_id,
         status="ready",
+        content_version=1,
+        content_frozen_at=utcnow(),
     )
     db.add(course)
     db.flush()
+    ensure_goal(db, course)
+    ensure_conversation(db, course)
 
     concepts = []
     edges: list[tuple[str, str]] = []
@@ -294,6 +370,8 @@ def create_empty_course(db, subject: str, goal_type: str, mode: str, days: int, 
     )
     db.add(course)
     db.flush()
+    ensure_goal(db, course)
+    ensure_conversation(db, course)
     course.build_steps = [
         {
             "key": "scope",

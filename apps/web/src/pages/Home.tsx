@@ -313,7 +313,7 @@ export default function Home() {
                 addFiles(Array.from(e.target.files ?? []));
                 e.target.value = "";
               }}
-              className="mt-2 block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-[11px] file:text-white"
+              className="mt-2 block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-xs file:text-white"
             />
             {files.length > 0 && (
               <div className="mt-3">

@@ -22,7 +22,9 @@ from ..models.entities import (
     Concept,
     ConceptEdge,
     Evidence,
+    Question,
     Resource,
+    SearchJob,
     SourceDiff,
     Stage,
     utcnow,
@@ -554,6 +556,80 @@ def reconcile(sources: list[dict]) -> tuple[list[dict], list[dict]]:
 
 # ---------------------------------------------------------------- 构建
 
+VIDEO_HOSTS = (
+    "youtube.com",
+    "youtu.be",
+    "bilibili.com",
+    "vimeo.com",
+    "icourse163.org",
+    "imooc.com",
+    "xuetangx.com",
+)
+DIRECT_VIDEO_SUFFIXES = (".mp4", ".webm", ".mov", ".m3u8")
+
+
+def is_video_candidate(result: dict) -> bool:
+    url = str(result.get("url") or "").lower()
+    title = str(result.get("title") or "")
+    if not url.startswith(("http://", "https://")):
+        return False
+    host = urlparse(url).netloc.lower()
+    if any(name in host for name in VIDEO_HOSTS):
+        return True
+    if urlparse(url).path.lower().endswith(DIRECT_VIDEO_SUFFIXES):
+        return True
+    return "视频" in title or "公开课" in title or "教程" in title
+
+
+def search_concept_videos(
+    db: Session,
+    course,
+    concept: Concept,
+    provider,
+    limit: int = 2,
+) -> list[Resource]:
+    """按知识点做视频任务检索；只登记候选，不伪造字幕或转写。"""
+    if provider is None or provider.name == "offline":
+        return []
+    query = f"{course.subject} {concept.name} 视频 公开课 教程"
+    try:
+        results = provider.search(query, 5)
+    except Exception:  # noqa: BLE001
+        return []
+    existing = {
+        r.url for r in db.query(Resource).filter_by(course_id=course.id).all()
+    }
+    found: list[Resource] = []
+    for item in results:
+        if not is_video_candidate(item):
+            continue
+        url = str(item.get("url") or "")
+        if not url or url in existing:
+            continue
+        resource = Resource(
+            course_id=course.id,
+            kind="video",
+            title=str(item.get("title") or "检索到的视频")[:120],
+            url=url,
+            license="web",
+            load_status="ok",
+            meta={
+                "source": "search",
+                "task": "video",
+                "provider": provider.name,
+                "concept_code": concept.code,
+                "needs_cues": True,
+                "candidate": True,
+            },
+        )
+        db.add(resource)
+        db.flush()
+        existing.add(url)
+        found.append(resource)
+        if len(found) >= limit:
+            break
+    return found
+
 
 def _record_job(db: Session, course_id: int, events: list[tuple[str, str, str, dict]]) -> None:
     job = (
@@ -575,10 +651,228 @@ def _record_job(db: Session, course_id: int, events: list[tuple[str, str, str, d
     job.finished_at = utcnow()
 
 
+def _sections_for_concept(concept: Concept, sources: list[dict]) -> list[tuple[dict, dict]]:
+    exact: list[tuple[dict, dict]] = []
+    scored: list[tuple[int, dict, dict]] = []
+    name_grams = _subject_grams(concept.name)
+    for src in sources:
+        for sec in src.get("sections") or []:
+            section_name = str(sec.get("name") or "").strip()
+            if not section_name:
+                continue
+            if section_name in concept.name or concept.name in section_name:
+                exact.append((src, sec))
+                continue
+            overlap = len(name_grams & _subject_grams(section_name))
+            if overlap >= 2:
+                scored.append((overlap, src, sec))
+    if exact:
+        return exact[:4]
+    scored.sort(key=lambda item: -item[0])
+    if scored:
+        return [(src, sec) for _, src, sec in scored[:4]]
+    # 极少数合并概念名无法直接匹配时，仍给恢复流程一个可引用页面，避免留下空关卡。
+    fallback = []
+    for src in sources:
+        for sec in (src.get("sections") or [])[:1]:
+            fallback.append((src, sec))
+        if len(fallback) >= 2:
+            break
+    return fallback
+
+
+def resume_missing_stages(db: Session, course) -> dict:
+    """首关已发布但后续失败时，只补缺失关卡，不重建已发布内容。"""
+    concepts = (
+        db.query(Concept).filter_by(course_id=course.id).order_by(Concept.id).all()
+    )
+    existing_stage_ids = {
+        stage.concept_id
+        for stage in db.query(Stage).filter_by(course_id=course.id).all()
+    }
+    missing = [concept for concept in concepts if concept.id not in existing_stage_ids]
+    if not missing:
+        return {"status": "skip", "concepts": 0, "sources": 0, "diffs": 0}
+    provider = get_provider()
+    queries, sources = search_outline(course.subject, provider)
+    if not sources:
+        raise RuntimeError("检索恢复失败：暂时没有可用大纲")
+    resources = {
+        resource.title: resource
+        for resource in db.query(Resource).filter_by(course_id=course.id).all()
+    }
+    for src in sources:
+        if src["title"] not in resources:
+            resource = Resource(
+                course_id=course.id,
+                kind="web",
+                title=src["title"],
+                url=src["url"],
+                license="web",
+                load_status="ok",
+                meta={"source": "search", "resume": True},
+            )
+            db.add(resource)
+            db.flush()
+            resources[src["title"]] = resource
+    max_order = max(
+        (
+            stage.order_index
+            for stage in db.query(Stage).filter_by(course_id=course.id).all()
+        ),
+        default=-1,
+    )
+    next_card_order = (
+        max(
+            (
+                card.order_index
+                for card in db.query(Card).filter_by(course_id=course.id).all()
+            ),
+            default=-1,
+        )
+        + 1
+    )
+    stage_authored = 0
+    questions_total = 0
+    evidence_total = 0
+    ordered_missing = sorted(
+        missing,
+        key=lambda concept: next(
+            (index for index, c in enumerate(concepts) if c.id == concept.id), 0
+        ),
+    )
+    for offset, concept in enumerate(ordered_missing, start=1):
+        matched = _sections_for_concept(concept, sources)
+        ev_payloads = []
+        for src, sec in matched:
+            body = str(sec.get("body") or concept.name)[:800]
+            evidence = Evidence(
+                course_id=course.id,
+                resource_id=resources[src["title"]].id,
+                concept_code=concept.code,
+                text=body,
+                norm_text=body,
+                version_hash="search-resume",
+                locator={
+                    "kind": "web",
+                    "url": src["url"],
+                    "title": src["title"],
+                    "quote": body[:200],
+                },
+            )
+            db.add(evidence)
+            db.flush()
+            ev_payloads.append(
+                {
+                    "evidence_id": evidence.id,
+                    "text": body,
+                    "page": None,
+                    "bbox": None,
+                    "locator": evidence.locator,
+                }
+            )
+            evidence_total += 1
+        stage = Stage(
+            course_id=course.id,
+            concept_id=concept.id,
+            order_index=max_order + offset,
+            est_minutes=concept.minutes,
+        )
+        db.add(stage)
+        db.flush()
+        lecture = "\n".join(item["text"] for item in ev_payloads)[:700] or concept.name
+        for card_type, text in [
+            ("goal", f"学完这一节，能说清「{concept.name}」的要点。"),
+            ("lecture", lecture),
+            ("summary", f"本关小结：{concept.name}。"),
+        ]:
+            payload = {"text": text, "concept": concept.code, "authored_by": "rules"}
+            if card_type == "lecture" and ev_payloads:
+                payload["citations"] = ev_payloads[:3]
+            db.add(
+                Card(
+                    course_id=course.id,
+                    stage_id=stage.id,
+                    order_index=next_card_order,
+                    type=card_type,
+                    payload=payload,
+                )
+            )
+            next_card_order += 1
+        if llm.enabled():
+            result = generation.author_stage(db, course, stage, concept, ev_payloads, 2)
+            questions_total += result["questions"]
+            if result["authored"]:
+                stage_authored += 1
+        cards_service.refresh_stage_estimate(db, stage, concept)
+        next_card_order = (
+            max(
+                (
+                    card.order_index
+                    for card in db.query(Card).filter_by(course_id=course.id).all()
+                ),
+                default=-1,
+            )
+            + 1
+        )
+    course.build_steps = [
+        {
+            "key": "scope",
+            "label": "课程范围",
+            "detail": f"恢复构建：{len(missing)} 个缺失知识点（提供方：{provider.name}）",
+            "ms": 0,
+        },
+        {
+            "key": "match",
+            "label": "资料匹配",
+            "detail": f"{evidence_total} 条证据补入，{len(sources)} 份大纲",
+            "ms": 0,
+        },
+        {
+            "key": "stage",
+            "label": "首关编排",
+            "detail": f"补齐 {len(missing)} 个缺失关卡",
+            "ms": 0,
+        },
+    ]
+    _record_job(
+        db,
+        course.id,
+        [
+            (
+                "Orchestrator",
+                "resume",
+                f"继续构建缺失关卡：{len(missing)} 个",
+                {"queries": len(queries), "missing": len(missing)},
+            ),
+            (
+                "Composer",
+                "compile",
+                f"补齐 {len(missing)} 关，{questions_total} 道题",
+                {"llm_authored": stage_authored, "evidence": evidence_total},
+            ),
+        ],
+    )
+    db.commit()
+    return {
+        "status": "built",
+        "concepts": len(missing),
+        "sources": len(sources),
+        "diffs": 0,
+    }
+
+
 def build_from_search(db: Session, course) -> dict:
     """无资料时：检索 → 解析大纲 → 多源对账 → 建概念/关卡/证据。"""
-    if db.query(Concept).filter_by(course_id=course.id).first():
-        return {"status": "skip", "concepts": 0, "sources": 0, "diffs": 0}
+    existing = db.query(Concept).filter_by(course_id=course.id).all()
+    if existing:
+        stage_concepts = {
+            stage.concept_id
+            for stage in db.query(Stage).filter_by(course_id=course.id).all()
+        }
+        if all(concept.id in stage_concepts for concept in existing):
+            return {"status": "skip", "concepts": 0, "sources": 0, "diffs": 0}
+        return resume_missing_stages(db, course)
     provider = get_provider()
     queries, sources = search_outline(course.subject, provider)
     if not sources:
@@ -697,6 +991,7 @@ def build_from_search(db: Session, course) -> dict:
     questions_total = 0
     stage_authored = 0
     evidence_total = 0
+    video_total = 0
     for i, c in enumerate(concepts):
         concept = db.query(Concept).filter_by(course_id=course.id, code=f"s{i + 1}").one()
         ev_payloads: list[dict] = []
@@ -731,22 +1026,46 @@ def build_from_search(db: Session, course) -> dict:
                     }
                 )
                 evidence_total += 1
+        videos = search_concept_videos(db, course, concept, provider, 2)
+        video_total += len(videos)
+        direct_video = next(
+            (
+                resource
+                for resource in videos
+                if urlparse(resource.url or "").path.lower().endswith(DIRECT_VIDEO_SUFFIXES)
+            ),
+            None,
+        )
         stage = Stage(
             course_id=course.id, concept_id=concept.id, order_index=i, est_minutes=concept.minutes
         )
         db.add(stage)
         db.flush()
         lecture = "\n".join(c["bodies"])[:700] or c["name"]
-        for card_type, text in [
+        specs: list[tuple[str, object]] = [
             ("goal", f"学完这一节，能说清「{c['name']}」的要点。"),
             ("lecture", lecture),
-            ("summary", f"本关小结：{c['name']}。"),
-        ]:
-            payload = {
-                "text": text,
-                "concept": f"s{i + 1}",
-                "authored_by": "rules",
-            }
+        ]
+        if direct_video is not None:
+            specs.append(("video", direct_video))
+        specs.append(("summary", f"本关小结：{c['name']}。"))
+        for card_type, value in specs:
+            if card_type == "video" and isinstance(value, Resource):
+                payload = {
+                    "resource_id": value.id,
+                    "title": value.title,
+                    "src": value.url,
+                    "start_ms": 0,
+                    "end_ms": value.duration_ms or 0,
+                    "concept": f"s{i + 1}",
+                    "authored_by": "rules",
+                }
+            else:
+                payload = {
+                    "text": str(value),
+                    "concept": f"s{i + 1}",
+                    "authored_by": "rules",
+                }
             if card_type == "lecture" and ev_payloads:
                 payload["citations"] = ev_payloads[:3]
             db.add(
@@ -773,6 +1092,80 @@ def build_from_search(db: Session, course) -> dict:
             if result["authored"]:
                 stage_authored += 1
         cards_service.refresh_stage_estimate(db, stage, concept)
+        example_count = (
+            db.query(Card)
+            .filter_by(course_id=course.id, stage_id=stage.id, type="example")
+            .count()
+        )
+        exercise_count = (
+            db.query(Question)
+            .filter_by(course_id=course.id, concept_code=concept.code)
+            .count()
+        )
+        for task, query, source, status, results in [
+            (
+                "concept",
+                f"{course.subject} {concept.name}",
+                provider.name,
+                "ready" if ev_payloads else "missing",
+                len(ev_payloads),
+            ),
+            (
+                "example",
+                f"{concept.name} 例题",
+                "llm" if example_count else "materials",
+                "authored" if example_count else "missing",
+                example_count,
+            ),
+            (
+                "exercise",
+                f"{concept.name} 练习",
+                "llm" if exercise_count else "materials",
+                "authored" if exercise_count else "missing",
+                exercise_count,
+            ),
+            (
+                "video",
+                f"{course.subject} {concept.name} 视频 公开课 教程",
+                provider.name,
+                "candidate" if videos else "missing",
+                len(videos),
+            ),
+        ]:
+            db.add(
+                SearchJob(
+                    course_id=course.id,
+                    concept_code=concept.code,
+                    task=task,
+                    query=query[:300],
+                    provider=source,
+                    status=status,
+                    results=results,
+                )
+            )
+        if i == 0:
+            # 首关一旦有卡就先发布，剩余知识点在后台继续构建。
+            job = (
+                db.query(BuildJob)
+                .filter(
+                    BuildJob.course_id == course.id,
+                    BuildJob.status.in_(["waiting", "running"]),
+                )
+                .order_by(BuildJob.id.desc())
+                .first()
+            )
+            if job:
+                job.phase = "first_stage_ready"
+                db.add(
+                    BuildEvent(
+                        job_id=job.id,
+                        agent="Composer",
+                        phase="first_stage_ready",
+                        message="首关已发布，可先学习；其余关卡继续后台构建",
+                        payload={"stage_id": stage.id},
+                    )
+                )
+            db.commit()
 
     for diff in diffs:
         db.add(
@@ -795,7 +1188,7 @@ def build_from_search(db: Session, course) -> dict:
         {
             "key": "match",
             "label": "资料匹配",
-            "detail": f"{evidence_total} 条证据就位，{len(diffs)} 条来源差异",
+            "detail": f"{evidence_total} 条证据就位，{len(diffs)} 条来源差异，{video_total} 个视频候选",
             "ms": 0,
         },
         {
@@ -824,18 +1217,25 @@ def build_from_search(db: Session, course) -> dict:
                 {"diffs": len(diffs), "candidates": raw_total},
             ),
             (
+                "Miner",
+                "tasks",
+                f"逐知识点任务：{len(concepts)} 个讲解/例题/练习任务，"
+                f"{video_total} 个视频候选",
+                {"tasks": len(concepts) * 4, "videos": video_total},
+            ),
+            (
                 "Composer",
                 "compile",
                 f"编排 {len(concepts)} 个关卡"
                 + (f"；LLM 编撰 {stage_authored} 关" if stage_authored else ""),
-                {"questions": questions_total, "llm_authored": stage_authored},
+                {"questions": questions_total, "llm_authored": stage_authored, "videos": video_total},
             ),
             (
                 "CrossChecker",
                 "verify",
                 "结构与引用检查通过"
                 + (f"；LLM 讲义引用命中校验 {stage_authored} 关" if stage_authored else ""),
-                {"concepts": len(concepts), "llm_authored": stage_authored},
+                {"concepts": len(concepts), "llm_authored": stage_authored, "videos": video_total},
             ),
         ],
     )

@@ -26,6 +26,8 @@ class CourseOut(BaseModel):
     pack_id: str
     status: str
     created_at: datetime
+    content_version: int = 1
+    content_frozen_at: datetime | None = None
     supports_derivation: bool = False
 
     model_config = {"from_attributes": True}
@@ -36,6 +38,14 @@ class DeleteCourseOut(BaseModel):
     course_id: int
     files_deleted: bool = True
     message: str = "主题及关联数据已删除"
+
+
+class GoalOut(BaseModel):
+    course_id: int
+    goal_type: str
+    acceptance: str
+    note: str = ""
+    dimensions: list[str] = []
 
 
 class IntakeIn(BaseModel):
@@ -103,10 +113,13 @@ class EventIn(BaseModel):
     selected: str | None = None
     help_level: int = Field(default=0, ge=0, le=3)
     playback_ms: int | None = None
+    event_id: str | None = Field(default=None, max_length=64)
+    review: bool = False
 
 
 class EventOut(BaseModel):
     correct: bool | None = None
+    correct_option_id: str | None = None
     error_cause: str | None = None
     remedy: dict | None = None
     inserted: list[CardOut] = []
@@ -117,6 +130,8 @@ class EventOut(BaseModel):
     descent: dict | None = None
     today: dict | None = None
     ability: dict | None = None
+    prerequisite: dict | None = None
+    deduplicated: bool = False
 
 
 class StageItem(BaseModel):
@@ -130,6 +145,7 @@ class StageItem(BaseModel):
     done_cards: int
     accuracy: float | None = None
     needs_retest: bool = False
+    qa_focus: bool = False
 
 
 class StagesOut(BaseModel):
@@ -212,6 +228,10 @@ class ResourceOut(BaseModel):
     evidences: int = 0
     note: str | None = None
     parser: str | None = None
+    license: str | None = None
+    load_status: str | None = None
+    available: bool = True
+    authority: str | None = None
 
 
 class ResourcesOut(BaseModel):
@@ -290,6 +310,7 @@ class BuildOut(BaseModel):
     status: str
     steps: list[BuildStep]
     first_stage_id: int | None = None
+    first_stage_ready: bool = False
     ready: bool
     job_status: str | None = None
     job_phase: str | None = None
@@ -304,6 +325,73 @@ class SwapOut(BaseModel):
     title: str | None = None
 
 
+class DraftQuestionOut(BaseModel):
+    id: int
+    concept_code: str
+    concept_name: str
+    stem: str
+    dimension: str
+    review_status: str
+    version: int
+
+
+class DraftsOut(BaseModel):
+    course_id: int
+    content_version: int
+    frozen_at: datetime | None = None
+    drafts: list[DraftQuestionOut]
+
+
+class ReportOut(BaseModel):
+    course_id: int
+    subject: str
+    goal_type: str
+    acceptance: str
+    content_version: int
+    passed: bool
+    overall: float | None
+    independent_questions: int
+    question_count: int
+    attempt_count: int
+    independent_attempt_count: int
+    review_due: int
+    review_upcoming: int
+    unresolved_gaps: int
+    unresolved_gap_names: list[str]
+    dimensions: dict[str, dict]
+    requirements: dict
+    missing: list[str]
+    error_causes: list[dict]
+    study_minutes: int
+    study_cards: int
+
+
+class ReviewQuestionOut(BaseModel):
+    review_id: int
+    question_id: int
+    concept_code: str
+    concept_name: str
+    stem: str
+    options: list[dict]
+    due_at: datetime
+    stage_id: int | None = None
+
+
+class ReviewsOut(BaseModel):
+    course_id: int
+    due: list[ReviewQuestionOut]
+    upcoming: int
+
+
+class PlanItem(BaseModel):
+    stage_id: int
+    concept_code: str
+    concept_name: str
+    card_type: str
+    title: str
+    minutes: int
+
+
 class TodayOut(BaseModel):
     day: str
     used_minutes: int
@@ -311,6 +399,7 @@ class TodayOut(BaseModel):
     remaining_minutes: int
     cards_done: int
     exhausted: bool
+    plan: list[PlanItem] = []
 
 
 class DebateIn(BaseModel):

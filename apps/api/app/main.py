@@ -24,6 +24,7 @@ from .routers import (
 )
 from .services.policy import ensure_policies
 from .services.cards import refresh_custom_estimates
+from .services.catalog import ensure_all_course_contexts
 from .services import jobs
 
 
@@ -33,6 +34,7 @@ async def lifespan(app: FastAPI):
     run_migrations(engine)
     with SessionLocal() as db:
         ensure_policies(db)
+        ensure_all_course_contexts(db)
         refresh_custom_estimates(db)
     jobs.recover_interrupted()
     yield

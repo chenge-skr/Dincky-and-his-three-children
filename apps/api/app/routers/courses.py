@@ -13,6 +13,7 @@ from ..models.entities import (
     Course,
     Evidence,
     GapEvent,
+    Question,
     Resource,
     SourceDiff,
     StudyState,
@@ -29,11 +30,15 @@ from ..schemas import (
     CoverageRow,
     CurrentOut,
     DeleteCourseOut,
+    DraftsOut,
     EvidenceOut,
+    GoalOut,
     EvidencesOut,
     MasteryOut,
     NextStageOut,
     PlanOut,
+    ReportOut,
+    ReviewsOut,
     StageItem,
     StageSummaryOut,
     StagesOut,
@@ -49,16 +54,22 @@ from ..schemas import (
 )
 from ..services.cards import card_to_dict
 from ..services.catalog import (
-    DIMENSIONS,
     create_course_from_pack,
     create_empty_course,
+    course_dimensions,
+    ensure_goal,
     list_packs,
     load_pack,
 )
 from ..services.planner import build_plan
-from ..services.progress import payload as today_payload, today_row
+from ..services.progress import payload as today_payload, plan_for_today, today_row
 from ..services import search as search_service
 from ..services import course_admin, jobs, scheduler, terms as terms_service
+from ..services import reviews as reviews_service
+from ..services import report as report_service
+from ..services import content_review
+from ..services import structure as structure_service
+from ..services.resources import resource_available
 from ..services.scoring import (
     concept_accuracy,
     concept_evidence_count,
@@ -81,7 +92,7 @@ def create_course(body: CourseCreate, db: Session = Depends(get_db)):
     pack_id = body.pack_id.strip()
     if pack_id and (FIXTURES / pack_id / "pack.json").exists():
         return create_course_from_pack(
-            db, pack_id, body.mode, body.deadline_days, body.daily_minutes
+            db, pack_id, body.mode, body.deadline_days, body.daily_minutes, body.goal_type
         )
     # 输入了科目但没有指定课包：若命中预置课包就用它，否则建自定义主题。
     # 首页选了用户资料时 force_custom=true，不能被同名预置课包截获。
@@ -89,7 +100,12 @@ def create_course(body: CourseCreate, db: Session = Depends(get_db)):
         for item in list_packs():
             if item["subject"] == body.subject.strip():
                 return create_course_from_pack(
-                    db, item["id"], body.mode, body.deadline_days, body.daily_minutes
+                    db,
+                    item["id"],
+                    body.mode,
+                    body.deadline_days,
+                    body.daily_minutes,
+                    body.goal_type,
                 )
     course = create_empty_course(
         db,
@@ -170,6 +186,20 @@ def get_course(course_id: int, db: Session = Depends(get_db)):
     return _get_course(db, course_id)
 
 
+@router.get("/{course_id}/goal", response_model=GoalOut)
+def get_goal(course_id: int, db: Session = Depends(get_db)):
+    course = _get_course(db, course_id)
+    row = ensure_goal(db, course)
+    db.commit()
+    return GoalOut(
+        course_id=course_id,
+        goal_type=row.goal_type,
+        acceptance=row.acceptance,
+        note=row.note,
+        dimensions=row.dimensions or [],
+    )
+
+
 @router.delete("/{course_id}", response_model=DeleteCourseOut)
 def delete_course(course_id: int, db: Session = Depends(get_db)):
     """删除主题及其题目、进度、上传文件、构建任务和缓存，不可恢复。"""
@@ -194,6 +224,12 @@ def get_build(course_id: int, db: Session = Depends(get_db)):
         .order_by(Stage.order_index)
         .first()
     )
+    first_stage_ready = bool(
+        first_stage
+        and db.query(Card)
+        .filter_by(course_id=course_id, stage_id=first_stage.id)
+        .first()
+    )
     job = jobs.latest_job(db, course_id)
     job_error = None
     if job and job.status == "failed":
@@ -204,16 +240,23 @@ def get_build(course_id: int, db: Session = Depends(get_db)):
             .first()
         )
         job_error = event.message if event else "构建失败"
+    concepts = db.query(Concept).filter_by(course_id=course_id).all()
+    staged_concepts = {
+        stage.concept_id
+        for stage in db.query(Stage).filter_by(course_id=course_id).all()
+    }
+    missing_stages = any(concept.id not in staged_concepts for concept in concepts)
     return BuildOut(
         course_id=course_id,
         status=course.status,
         steps=steps,
         first_stage_id=first_stage.id if first_stage else None,
+        first_stage_ready=first_stage_ready,
         ready=course.status == "ready" and bool(steps),
         job_status=job.status if job else None,
         job_phase=job.phase if job else None,
         job_error=job_error,
-        retryable=bool(job and job.status == "failed" and not first_stage),
+        retryable=bool(job and job.status == "failed" and (not first_stage or missing_stages)),
     )
 
 
@@ -226,8 +269,14 @@ def retry_build(course_id: int, db: Session = Depends(get_db)):
     job = jobs.latest_job(db, course_id)
     if not job or job.status != "failed":
         raise HTTPException(409, "当前没有可重试的失败构建")
-    if db.query(Concept).filter_by(course_id=course_id).first():
-        raise HTTPException(409, "已有知识点，不能重跑检索建课")
+    concepts = db.query(Concept).filter_by(course_id=course_id).all()
+    if concepts:
+        staged_concepts = {
+            stage.concept_id
+            for stage in db.query(Stage).filter_by(course_id=course_id).all()
+        }
+        if all(concept.id in staged_concepts for concept in concepts):
+            raise HTTPException(409, "已有完整关卡，不能重跑检索建课")
     if not jobs.enqueue_search_build(db, course):
         raise HTTPException(409, "构建任务正在进行")
     return get_build(course_id, db)
@@ -283,11 +332,16 @@ def get_current(course_id: int, db: Session = Depends(get_db)):
 
 @router.get("/{course_id}/coverage", response_model=CoverageOut)
 def get_coverage(course_id: int, db: Session = Depends(get_db)):
-    _get_course(db, course_id)
+    course = _get_course(db, course_id)
     concepts = db.query(Concept).filter_by(course_id=course_id).all()
     signals: dict[str, int] = {}
+    skipped: set[str] = set()
     for g in db.query(GapEvent).filter_by(course_id=course_id).all():
-        signals[g.concept_code] = signals.get(g.concept_code, 0) + 1
+        if g.reason == "skipped":
+            skipped.add(g.concept_code)
+        else:
+            signals[g.concept_code] = signals.get(g.concept_code, 0) + 1
+    preparing = course.status == "building" or jobs.is_active(course_id)
     rows: list[CoverageRow] = []
     for c in concepts:
         evs = (
@@ -296,29 +350,50 @@ def get_coverage(course_id: int, db: Session = Depends(get_db)):
             .filter(Evidence.course_id == course_id, Evidence.concept_code == c.code)
             .all()
         )
+        evs = [(e, r) for e, r in evs if resource_available(r)]
+        question_count = (
+            db.query(Question)
+            .filter_by(course_id=course_id, concept_code=c.code)
+            .count()
+        )
         if evs:
+            materials = []
+            for e, r in evs:
+                if r.kind == "video":
+                    label = f"视频《{r.title}》"
+                elif e.page:
+                    label = f"《{r.title}》第 {e.page} 页"
+                else:
+                    label = f"《{r.title}》"
+                materials.append(label)
+            if question_count:
+                materials.append(f"练习题 {question_count} 道")
             rows.append(
                 CoverageRow(
                     code=c.code,
                     name=c.name,
                     status="ready",
-                    materials=sorted(
-                        {
-                            f"《{r.title}》第 {e.page} 页" if e.page else f"《{r.title}》"
-                            for e, r in evs
-                        }
-                    ),
+                    materials=sorted(set(materials)),
                     gap_signals=signals.get(c.code, 0),
                 )
             )
         else:
+            if c.code in skipped:
+                status = "skipped"
+                reason = "已跳过待补"
+            elif preparing:
+                status = "preparing"
+                reason = "资料还在准备中"
+            else:
+                status = "gap"
+                reason = "缺可校验的讲义、例句或视频片段"
             rows.append(
                 CoverageRow(
                     code=c.code,
                     name=c.name,
-                    status="gap",
+                    status=status,
                     materials=[],
-                    gap_reason="缺可校验的讲义与例题",
+                    gap_reason=reason,
                     gap_signals=signals.get(c.code, 0),
                 )
             )
@@ -327,10 +402,69 @@ def get_coverage(course_id: int, db: Session = Depends(get_db)):
     )
 
 
+@router.post("/{course_id}/coverage/{concept_code}/video-swap", response_model=SwapOut)
+def swap_video(course_id: int, concept_code: str, db: Session = Depends(get_db)):
+    """按知识点检索视频候选，换视频源；字幕/抽帧边界仍保持不变。"""
+    course = _get_course(db, course_id)
+    concept = db.query(Concept).filter_by(course_id=course_id, code=concept_code).first()
+    if not concept:
+        raise HTTPException(404, "知识点不存在")
+    videos = search_service.search_concept_videos(
+        db, course, concept, search_service.get_provider(), 2
+    )
+    if videos:
+        db.commit()
+        return SwapOut(
+            course_id=course_id,
+            concept_code=concept_code,
+            status="swapped",
+            title=videos[0].title,
+        )
+    db.add(
+        GapEvent(
+            course_id=course_id,
+            concept_code=concept_code,
+            reason="no_video",
+        )
+    )
+    db.commit()
+    return SwapOut(course_id=course_id, concept_code=concept_code, status="no_alternative")
+
+
+@router.post("/{course_id}/coverage/{concept_code}/skip")
+def skip_gap(course_id: int, concept_code: str, db: Session = Depends(get_db)):
+    _get_course(db, course_id)
+    concept = (
+        db.query(Concept)
+        .filter_by(course_id=course_id, code=concept_code)
+        .first()
+    )
+    if not concept:
+        raise HTTPException(404, "知识点不存在")
+    exists = (
+        db.query(GapEvent)
+        .filter_by(course_id=course_id, concept_code=concept_code, reason="skipped")
+        .first()
+    )
+    if not exists:
+        db.add(
+            GapEvent(
+                course_id=course_id,
+                concept_code=concept_code,
+                reason="skipped",
+            )
+        )
+    db.commit()
+    return {"status": "skipped", "concept_code": concept_code}
+
+
 @router.get("/{course_id}/mastery", response_model=MasteryOut)
 def get_mastery(course_id: int, db: Session = Depends(get_db)):
     _get_course(db, course_id)
-    return MasteryOut(course_id=course_id, dimensions=mastery_for(db, course_id, DIMENSIONS))
+    course = _get_course(db, course_id)
+    dimensions = course_dimensions(db, course)
+    db.commit()
+    return MasteryOut(course_id=course_id, dimensions=mastery_for(db, course_id, dimensions))
 
 
 @router.get("/{course_id}/today", response_model=TodayOut)
@@ -339,7 +473,101 @@ def get_today(course_id: int, db: Session = Depends(get_db)):
     course = _get_course(db, course_id)
     day = today_row(db, course_id)
     db.commit()
-    return TodayOut(**today_payload(course, day))
+    values = today_payload(course, day)
+    values["plan"] = plan_for_today(db, course)
+    return TodayOut(**values)
+
+
+@router.get("/{course_id}/structure/cleanup")
+def structure_cleanup_preview(course_id: int, db: Session = Depends(get_db)):
+    course = _get_course(db, course_id)
+    return structure_service.preview(db, course)
+
+
+@router.post("/{course_id}/structure/cleanup")
+def structure_cleanup_apply(course_id: int, db: Session = Depends(get_db)):
+    course = _get_course(db, course_id)
+    return structure_service.apply(db, course)
+
+
+@router.post("/{course_id}/content/freeze")
+def freeze_content(course_id: int, db: Session = Depends(get_db)):
+    course = _get_course(db, course_id)
+    content_review.freeze_course(course)
+    db.commit()
+    return {
+        "status": "frozen",
+        "content_version": course.content_version,
+        "frozen_at": course.content_frozen_at,
+    }
+
+
+@router.get("/{course_id}/drafts", response_model=DraftsOut)
+def list_drafts(course_id: int, db: Session = Depends(get_db)):
+    course = _get_course(db, course_id)
+    concepts = {
+        concept.code: concept.name
+        for concept in db.query(Concept).filter_by(course_id=course_id).all()
+    }
+    return DraftsOut(
+        course_id=course_id,
+        content_version=course.content_version or 1,
+        frozen_at=course.content_frozen_at,
+        drafts=[
+            {
+                "id": question.id,
+                "concept_code": question.concept_code,
+                "concept_name": concepts.get(question.concept_code, question.concept_code),
+                "stem": question.stem,
+                "dimension": question.dimension,
+                "review_status": question.review_status,
+                "version": question.version,
+            }
+            for question in content_review.drafts(db, course_id)
+        ],
+    )
+
+
+@router.post("/{course_id}/drafts/{question_id}/approve")
+def approve_draft(course_id: int, question_id: int, db: Session = Depends(get_db)):
+    course = _get_course(db, course_id)
+    question = db.get(Question, question_id)
+    if not question or question.course_id != course_id:
+        raise HTTPException(404, "题目不存在")
+    content_review.approve_question(db, course, question)
+    db.commit()
+    return {
+        "status": "approved",
+        "question_id": question.id,
+        "content_version": course.content_version,
+    }
+
+
+@router.post("/{course_id}/drafts/{question_id}/reject")
+def reject_draft(course_id: int, question_id: int, db: Session = Depends(get_db)):
+    course = _get_course(db, course_id)
+    question = db.get(Question, question_id)
+    if not question or question.course_id != course_id:
+        raise HTTPException(404, "题目不存在")
+    content_review.reject_question(question)
+    db.commit()
+    return {"status": "rejected", "question_id": question.id}
+
+
+@router.get("/{course_id}/report", response_model=ReportOut)
+def get_report(course_id: int, db: Session = Depends(get_db)):
+    course = _get_course(db, course_id)
+    return ReportOut(**report_service.build_report(db, course))
+
+
+@router.get("/{course_id}/reviews", response_model=ReviewsOut)
+def get_reviews(course_id: int, db: Session = Depends(get_db)):
+    _get_course(db, course_id)
+    return ReviewsOut(
+        course_id=course_id,
+        due=reviews_service.due_payload(db, course_id),
+        upcoming=reviews_service.upcoming_count(db, course_id),
+    )
 
 
 @router.get("/{course_id}/terms", response_model=TermsOut)
@@ -552,6 +780,7 @@ def get_stages(course_id: int, db: Session = Depends(get_db)):
                 done_cards=done,
                 accuracy=concept_accuracy(db, course_id, concept.code) if concept else None,
                 needs_retest=s.status == "needs_retest",
+                qa_focus=s.status == "qa_focus",
             )
         )
     return StagesOut(course_id=course_id, cursor=cursor, stages=items)
@@ -560,7 +789,7 @@ def get_stages(course_id: int, db: Session = Depends(get_db)):
 @router.get("/{course_id}/stages/{stage_id}/summary", response_model=StageSummaryOut)
 def get_stage_summary(course_id: int, stage_id: int, db: Session = Depends(get_db)):
     """小结卡数据：本关正确率、证据数、维度快照、下一关。"""
-    _get_course(db, course_id)
+    course = _get_course(db, course_id)
     stage = db.get(Stage, stage_id)
     if not stage or stage.course_id != course_id:
         raise HTTPException(404, "关卡不存在")
@@ -579,6 +808,6 @@ def get_stage_summary(course_id: int, stage_id: int, db: Session = Depends(get_d
         concept_name=concept.name if concept else code,
         accuracy=concept_accuracy(db, course_id, code),
         evidence_count=concept_evidence_count(db, course_id, code),
-        dimensions=mastery_for(db, course_id, DIMENSIONS),
+        dimensions=mastery_for(db, course_id, course_dimensions(db, course)),
         next_stage_id=nxt.id if nxt else None,
     )

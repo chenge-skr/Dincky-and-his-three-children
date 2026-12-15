@@ -7,6 +7,7 @@ from ..models.entities import (
     Concept,
     ConceptEdge,
     Course,
+    EventReceipt,
     MasterySnapshot,
     Message,
     Question,
@@ -15,9 +16,10 @@ from ..models.entities import (
 )
 from ..schemas import EventIn, EventOut
 from ..services.cards import card_to_dict
-from ..services.catalog import DIMENSIONS
+from ..services.catalog import course_dimensions
 from ..services import calibration
-from ..services.progress import add_activity, payload as today_payload
+from ..services.progress import add_activity, payload as today_payload, today_row
+from ..services.reviews import schedule_after_attempt
 from ..services.scoring import consecutive_wrong, mastery_for, record_attempt
 
 router = APIRouter()
@@ -60,11 +62,30 @@ def _help_content(question: Question, level: int) -> str:
     )
 
 
+def _remember_event(db: Session, course_id: int, body: EventIn) -> None:
+    if body.event_id:
+        db.add(
+            EventReceipt(
+                event_id=body.event_id,
+                course_id=course_id,
+                kind=body.type,
+            )
+        )
+
+
 @router.post("/courses/{course_id}/events", response_model=EventOut)
 def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
     course = db.get(Course, course_id)
     if not course:
         raise HTTPException(404, "课程不存在")
+
+    if body.event_id and db.get(EventReceipt, body.event_id):
+        day_row = today_row(db, course_id)
+        return EventOut(
+            deduplicated=True,
+            today=today_payload(course, day_row),
+            mastery=mastery_for(db, course_id, course_dimensions(db, course)),
+        )
 
     state = db.get(StudyState, course_id)
     if not state:
@@ -86,6 +107,7 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
                 state.cursor = nxt.order_index + 1
             state.pending_help_level = 0
             day_row = add_activity(db, course_id)
+            _remember_event(db, course_id, body)
             db.commit()
             return EventOut(today=today_payload(course, day_row))
 
@@ -111,12 +133,14 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
                     },
                 )
             )
+            _remember_event(db, course_id, body)
             db.commit()
             return EventOut(
                 help={"level": level, "title": HELP_TITLES[level], "content": content},
-                mastery=mastery_for(db, course_id, DIMENSIONS),
+                mastery=mastery_for(db, course_id, course_dimensions(db, course)),
             )
 
+        _remember_event(db, course_id, body)
         db.commit()
         return EventOut()
 
@@ -128,11 +152,64 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
         raise HTTPException(404, "题目不存在")
 
     effective_help = max(body.help_level, state.pending_help_level)
+    correct_option_id = next(
+        (
+            str(option.get("id"))
+            for option in (question.options or [])
+            if isinstance(option, dict) and option.get("correct")
+        ),
+        None,
+    )
     _, correct, cause = record_attempt(
         db, course_id, question, body.selected, effective_help
     )
     ability_update = calibration.update(db, course_id, question, correct)
+    schedule_after_attempt(db, course, question, correct)
     state.pending_help_level = 0
+
+    if body.review:
+        selected_option = next(
+            (
+                option
+                for option in (question.options or [])
+                if option.get("id") == body.selected
+            ),
+            None,
+        )
+        remedy = None
+        if selected_option and not selected_option.get("correct"):
+            remedy_text = str(selected_option.get("remedy") or "").strip()
+            if remedy_text:
+                remedy = {
+                    "title": str(
+                        selected_option.get("remedy_title") or "针对这道题的纠错"
+                    ).strip()
+                    or "针对这道题的纠错",
+                    "text": remedy_text,
+                    "target": question.concept_code,
+                }
+            else:
+                remedy = REMEDIES.get(
+                    cause or "",
+                    {
+                        "title": "再检查一遍",
+                        "text": "对照题干和本关讲义，重新梳理已知条件、目标以及对应的关键步骤，再试一次。",
+                        "target": question.concept_code,
+                    },
+                )
+        day_row = add_activity(db, course_id)
+        _remember_event(db, course_id, body)
+        db.commit()
+        mastery = mastery_for(db, course_id, course_dimensions(db, course))
+        return EventOut(
+            correct=correct,
+            correct_option_id=correct_option_id,
+            error_cause=cause,
+            remedy=remedy,
+            mastery=mastery,
+            independent=effective_help == 0,
+            today=today_payload(course, day_row),
+        )
     current = (
         db.query(Card)
         .filter(Card.course_id == course_id, Card.order_index >= state.cursor)
@@ -143,6 +220,7 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
     inserted: list[Card] = []
     remedy = None
     descent = None
+    prerequisite = None
     base = current.order_index if current else state.cursor
     selected_option = next(
         (
@@ -244,6 +322,24 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
                     "target": question.concept_code,
                 },
             )
+            if wrong_rounds == 1:
+                target = remedy.get("target") or question.concept_code
+                if prereq_edge:
+                    pre = (
+                        db.query(Concept)
+                        .filter_by(course_id=course_id, code=prereq_edge.src)
+                        .first()
+                    )
+                    target = prereq_edge.src
+                    title = f"建议先补：{pre.name if pre else prereq_edge.src}"
+                else:
+                    title = f"建议先补：{remedy['title']}"
+                prerequisite = {
+                    "title": title,
+                    "text": remedy["text"],
+                    "target": target,
+                    "minutes": 2,
+                }
             c1 = Card(
                 course_id=course_id,
                 stage_id=current.stage_id if current else 1,
@@ -280,14 +376,15 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
     else:
         if current:
             stage = db.get(Stage, current.stage_id)
-            if stage and stage.status == "needs_retest":
+            if stage and stage.status in {"needs_retest", "qa_focus"}:
                 stage.status = "ready"
         state.cursor = base + 1
 
     day_row = add_activity(db, course_id)
+    _remember_event(db, course_id, body)
     db.commit()
 
-    mastery = mastery_for(db, course_id, DIMENSIONS)
+    mastery = mastery_for(db, course_id, course_dimensions(db, course))
     db.add(
         MasterySnapshot(
             course_id=course_id,
@@ -304,6 +401,7 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
     )
     return EventOut(
         correct=correct,
+        correct_option_id=correct_option_id,
         error_cause=cause,
         remedy=remedy,
         inserted=[card_to_dict(db, c) for c in inserted],
@@ -311,6 +409,7 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
         mastery=mastery,
         independent=effective_help == 0,
         descent=descent,
+        prerequisite=prerequisite,
         today=today_payload(course, day_row),
         ability=ability_update,
     )

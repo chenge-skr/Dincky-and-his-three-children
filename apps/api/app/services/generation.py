@@ -56,8 +56,8 @@ def is_admin_concept_name(name: str) -> bool:
     return bool(ADMIN_CONCEPT_PATTERN.search(name or ""))
 SOLVER_SYSTEM = "你是解题者。只看题面和选项，输出 JSON：{\"answer\":\"正确选项 id\"}。"
 STAGE_SYSTEM = (
-    "你是课程讲义编写助手。只根据给定证据为这一关写学习目标、讲义和小结，只输出 JSON："
-    '{"goal":"学习目标","lecture":"可以直接教学的讲义正文","summary":"本关小结",'
+    "你是课程讲义编写助手。只根据给定证据为这一关写学习目标、讲义、引导例题和小结，只输出 JSON："
+    '{"goal":"学习目标","lecture":"可以直接教学的讲义正文","example":"一道由证据支持的引导例题与思路","summary":"本关小结",'
     '"citations":[{"evidence_id":1,"quote":"从对应证据里逐字摘录的一句"}]}。'
     "讲义要条理清楚、适合初学者，尽量给出一个由证据支持的具体例子或应用；"
     "只能使用给定证据，不得补充常识或编造结论；"
@@ -111,9 +111,15 @@ def generate_concepts(sections: list[dict], max_concepts: int = 12) -> list[dict
     return out or None
 
 
-def _question_prompt(concept_name: str, evidence: list[str], count: int) -> str:
+def _question_prompt(
+    concept_name: str, evidence: list[str], count: int, dimensions: list[str] | None = None
+) -> str:
     joined = "\n".join(evidence)[:1600]
-    return f"知识点：{concept_name}\n证据：\n{joined}\n请出 {count} 道题。"
+    dims = "、".join(dimensions or DIMENSIONS)
+    return (
+        f"知识点：{concept_name}\n可选能力维度：{dims}（dimension 必须从中选一个）\n"
+        f"证据：\n{joined}\n请出 {count} 道题。"
+    )
 
 
 def _repair_question(item: dict) -> dict | None:
@@ -264,6 +270,7 @@ def generate_stage_content(concept_name: str, evidence: list[dict]) -> dict | No
         return None
     goal = str(data.get("goal") or "").strip()
     lecture = str(data.get("lecture") or "").strip()
+    example = str(data.get("example") or "").strip()
     summary = str(data.get("summary") or "").strip()
     if not lecture or not summary:
         return None
@@ -307,13 +314,14 @@ def generate_stage_content(concept_name: str, evidence: list[dict]) -> dict | No
     return {
         "goal": goal,
         "lecture": lecture,
+        "example": example,
         "summary": summary,
         "citations": citations,
     }
 
 
 def apply_stage_content(db, stage: Stage, content: dict) -> bool:
-    """只替换已有 goal/lecture/summary 卡片，不改变卡片顺序和题型。"""
+    """替换 goal/lecture/summary，并在缺少时补一张引导例题卡。"""
     cards = (
         db.query(Card)
         .filter_by(course_id=stage.course_id, stage_id=stage.id)
@@ -332,6 +340,52 @@ def apply_stage_content(db, stage: Stage, content: dict) -> bool:
         payload["authored_by"] = "llm"
         if card_type == "lecture":
             payload["citations"] = content.get("citations") or []
+        card.payload = payload
+        changed = True
+    example = str(content.get("example") or "").strip()
+    if example and "example" not in by_type:
+        lecture = by_type.get("lecture")
+        summary = by_type.get("summary")
+        questions = [c for c in cards if c.type == "question"]
+        candidates = []
+        if lecture:
+            candidates.append(lecture.order_index + 1)
+        if questions:
+            candidates.append(min(c.order_index for c in questions))
+        if summary:
+            candidates.append(summary.order_index)
+        insert_at = min(candidates) if candidates else len(cards)
+        db.query(Card).filter(
+            Card.course_id == stage.course_id,
+            Card.order_index >= insert_at,
+        ).update({Card.order_index: Card.order_index + 1}, synchronize_session=False)
+        code = ""
+        if lecture:
+            code = str((lecture.payload or {}).get("concept") or "")
+        if not code:
+            concept = db.get(Concept, stage.concept_id)
+            code = concept.code if concept else ""
+        db.add(
+            Card(
+                course_id=stage.course_id,
+                stage_id=stage.id,
+                order_index=insert_at,
+                type="example",
+                payload={
+                    "text": example,
+                    "concept": code,
+                    "citations": content.get("citations") or [],
+                    "authored_by": "llm",
+                },
+            )
+        )
+        changed = True
+    elif example and by_type.get("example"):
+        card = by_type["example"]
+        payload = dict(card.payload or {})
+        payload["text"] = example
+        payload["citations"] = content.get("citations") or []
+        payload["authored_by"] = "llm"
         card.payload = payload
         changed = True
     return changed
@@ -384,6 +438,7 @@ def generate_questions(
     db=None,
     course_id: int | None = None,
     concept_code: str | None = None,
+    dimensions: list[str] | None = None,
 ) -> list[dict]:
     """evidence 是带 evidence_id/page/bbox/locator 的字典列表。
 
@@ -391,10 +446,19 @@ def generate_questions(
     """
     if not llm.enabled() or not evidence:
         return []
+    if dimensions is None and db is not None and course_id is not None:
+        course = db.get(Course, course_id)
+        if course is not None:
+            from .catalog import course_dimensions
+
+            dimensions = course_dimensions(db, course)
     texts = []
     for e in evidence:
         texts.append(e.get("text", "") if isinstance(e, dict) else str(e))
-    data = llm.chat_json(QUESTION_SYSTEM, _question_prompt(concept_name, texts, count))
+    data = llm.chat_json(
+        QUESTION_SYSTEM,
+        _question_prompt(concept_name, texts, count, dimensions),
+    )
     items = data.get("questions") if isinstance(data, dict) else data
     if not isinstance(items, list):
         return []
@@ -431,7 +495,12 @@ def generate_questions(
             for e in evidence
         ]
         result = verify.counterfactual_repair(
-            raw, evidence_payload, solver=solver_fn, debate=debate_fn, max_rounds=2
+            raw,
+            evidence_payload,
+            solver=solver_fn,
+            debate=debate_fn,
+            max_rounds=2,
+            dimensions=dimensions,
         )
         if not result["accepted"]:
             continue
@@ -464,12 +533,15 @@ def add_questions_to_stage(
     if not summary:
         return 0
     base = summary.order_index
-    db.query(Card).filter(
-        Card.course_id == course.id, Card.order_index >= base
-    ).update(
-        {Card.order_index: Card.order_index + len(questions)},
-        synchronize_session=False,
-    )
+    draft = bool(course.content_frozen_at)
+    shift = 0 if draft else len(questions)
+    if shift:
+        db.query(Card).filter(
+            Card.course_id == course.id, Card.order_index >= base
+        ).update(
+            {Card.order_index: Card.order_index + shift},
+            synchronize_session=False,
+        )
     db.expire_all()
     added = 0
     for i, q in enumerate(questions):
@@ -488,13 +560,17 @@ def add_questions_to_stage(
                 hints={str(k): v for k, v in (q.get("hints") or {}).items()},
                 citations=q.get("citations") or [],
                 repair_log=q.get("repair_log") or [],
+                review_status="draft" if draft else "approved",
+                version=course.content_version or 1,
             )
         )
+        if draft:
+            continue
         db.add(
             Card(
                 course_id=course.id,
                 stage_id=stage.id,
-                order_index=base + i,
+                order_index=base + added,
                 type="question",
                 payload={"question_code": code, "concept": concept.code},
             )

@@ -9,6 +9,7 @@ from ..core.config import DATA_DIR
 from ..core.db import get_db
 from ..models.entities import Course, Evidence, Resource
 from ..schemas import ResourceOut, ResourcesOut, UploadOut
+from ..services.resources import resource_available
 from ..services.uploads import ALLOWED_EXTS, ingest_file
 
 router = APIRouter()
@@ -63,6 +64,10 @@ async def upload_resource(
             evidences=result["evidences"],
             note=(resource.meta or {}).get("note") or None,
             parser=(resource.meta or {}).get("parser") or None,
+            license=resource.license,
+            load_status=resource.load_status,
+            available=resource_available(resource),
+            authority=(resource.meta or {}).get("authority") or None,
         ),
         evidences=result["evidences"],
         matched=result["matched"],
@@ -109,6 +114,10 @@ def list_resources(course_id: int, db: Session = Depends(get_db)):
                 evidences=_evidence_count(db, r.id),
                 note=(r.meta or {}).get("note") or None,
                 parser=(r.meta or {}).get("parser") or None,
+                license=r.license,
+                load_status=r.load_status,
+                available=resource_available(r),
+                authority=(r.meta or {}).get("authority") or None,
             )
             for r in rows
         ],

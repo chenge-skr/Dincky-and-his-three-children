@@ -6,9 +6,22 @@
 
 from sqlalchemy.orm import Session
 
-from ..models.entities import Concept, Evidence, GapEvent, Message, Resource
+import math
+
+from ..models.entities import (
+    Card,
+    Concept,
+    Evidence,
+    GapEvent,
+    Message,
+    Resource,
+    Stage,
+    StudyState,
+)
 from . import llm
+from .catalog import ensure_conversation
 from .debate import normalize
+from .resources import resource_available
 
 STOP_GRAMS = {
     "什么", "为什", "么是", "怎么", "如何", "的是", "是什", "这个", "那个",
@@ -22,21 +35,78 @@ def _bigrams(text: str) -> set[str]:
     return {text[i : i + 2] for i in range(len(text) - 1)}
 
 
-def retrieve(db: Session, course_id: int, question: str, limit: int = 3) -> list[Evidence]:
+def retrieve(
+    db: Session,
+    course_id: int,
+    question: str,
+    limit: int = 3,
+    preferred_concept: str | None = None,
+) -> list[Evidence]:
     q = normalize(question)
     if len(q) < 2:
         return []
     q_grams = _bigrams(q) - STOP_GRAMS
     if not q_grams:
         return []
-    scored: list[tuple[int, Evidence]] = []
-    for ev in db.query(Evidence).filter_by(course_id=course_id).all():
-        grams = _bigrams(normalize(ev.text))
-        overlap = len(q_grams & grams)
-        if overlap >= 2:
-            scored.append((overlap, ev))
-    scored.sort(key=lambda item: (-item[0], item[1].id))
-    return [ev for _, ev in scored[:limit]]
+    rows = db.query(Evidence).filter_by(course_id=course_id).all()
+    resources = {
+        resource.id: resource
+        for resource in db.query(Resource).filter_by(course_id=course_id).all()
+    }
+    docs = [
+        (row, _bigrams(normalize(row.text)))
+        for row in rows
+        if resource_available(resources.get(row.resource_id))
+    ]
+    total = len(docs)
+    if not total:
+        return []
+    avg_len = sum(len(tokens) for _, tokens in docs) / total or 1.0
+    df = {
+        token: sum(1 for _, tokens in docs if token in tokens)
+        for token in q_grams
+    }
+    scored: list[tuple[float, int, Evidence]] = []
+    k1, b = 1.2, 0.75
+    for row, tokens in docs:
+        overlap = len(q_grams & tokens)
+        if overlap < 2:
+            continue
+        score = 0.0
+        for token in q_grams:
+            tf = 1 if token in tokens else 0
+            if not tf:
+                continue
+            idf = math.log((total - df[token] + 0.5) / (df[token] + 0.5) + 1.0)
+            denom = tf + k1 * (1 - b + b * len(tokens) / avg_len)
+            score += idf * (tf * (k1 + 1) / denom)
+        # 轻量 rerank：BM25 的基础上，优先当前关卡概念，再做问题覆盖率归一化。
+        score += 1.5 if preferred_concept and row.concept_code == preferred_concept else 0.0
+        score += 0.5 * overlap / max(1, len(q_grams))
+        scored.append((score, row.id, row))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [row for _, _, row in scored[:limit]]
+
+
+def _current_context(db: Session, course_id: int) -> tuple[Stage | None, Concept | None, Card | None]:
+    state = db.get(StudyState, course_id)
+    cursor = state.cursor if state else 0
+    card = (
+        db.query(Card)
+        .filter(Card.course_id == course_id, Card.order_index >= cursor)
+        .order_by(Card.order_index)
+        .first()
+    )
+    if not card:
+        return None, None, None
+    stage = db.get(Stage, card.stage_id)
+    code = (card.payload or {}).get("concept")
+    concept = (
+        db.query(Concept).filter_by(course_id=course_id, code=code).first()
+        if code
+        else None
+    )
+    return stage, concept, card
 
 
 def _concept_of(db: Session, course_id: int, question: str) -> str:
@@ -194,9 +264,68 @@ def _auto_swap(db: Session, course, concept_code: str, question: str = "") -> bo
     return _search_swap(db, course, concept_code, question)
 
 
+def _mark_qa_focus(
+    db: Session,
+    course_id: int,
+    stage: Stage | None,
+    concept: Concept | None,
+) -> None:
+    """同一小关同一知识点出现两条不同实质问题，下一次阶段检测优先验证。"""
+    if stage is None or concept is None:
+        return
+    db.flush()
+    seen: set[str] = set()
+    for message in (
+        db.query(Message)
+        .filter_by(course_id=course_id, role="user")
+        .order_by(Message.id)
+        .all()
+    ):
+        meta = message.meta or {}
+        if meta.get("kind") != "qa":
+            continue
+        if meta.get("stage_id") != stage.id:
+            continue
+        if meta.get("concept_code") != concept.code:
+            continue
+        normalized = normalize(message.content)
+        if len(normalized) >= 4:
+            seen.add(normalized)
+    if len(seen) >= 2:
+        stage.status = "qa_focus"
+
+
 def ask(db: Session, course, question: str) -> dict:
-    evidence = retrieve(db, course.id, question)
-    db.add(Message(course_id=course.id, role="user", content=question, meta={"kind": "qa"}))
+    stage, current_concept, _current_card = _current_context(db, course.id)
+    conversation = ensure_conversation(db, course)
+    recent = (
+        db.query(Message)
+        .filter_by(course_id=course.id)
+        .order_by(Message.id.desc())
+        .limit(6)
+        .all()
+    )
+    recent.reverse()
+    evidence = retrieve(
+        db,
+        course.id,
+        question,
+        preferred_concept=current_concept.code if current_concept else None,
+    )
+    db.add(
+        Message(
+            course_id=course.id,
+            role="user",
+            content=question,
+            meta={
+                "kind": "qa",
+                "conversation_id": conversation.id,
+                "stage_id": stage.id if stage else None,
+                "concept_code": current_concept.code if current_concept else None,
+            },
+        )
+    )
+    _mark_qa_focus(db, course.id, stage, current_concept)
 
     if not evidence:
         code = _concept_of(db, course.id, question)
@@ -220,8 +349,10 @@ def ask(db: Session, course, question: str) -> dict:
                 content=message,
                 meta={
                     "kind": "qa",
+                    "conversation_id": conversation.id,
                     "declined": True,
                     "concept_code": code,
+                    "stage_id": stage.id if stage else None,
                     "auto_swapped": swapped,
                 },
             )
@@ -270,8 +401,15 @@ def ask(db: Session, course, question: str) -> dict:
             f"[{i + 1}] {('第 %s 页' % c['page']) if c['page'] else '视频'}：{c['text']}"
             for i, c in enumerate(citations)
         )
+        dialogue = "\n".join(
+            f"{'学生' if m.role == 'user' else '助手'}：{m.content[:240]}"
+            for m in recent
+        )
         model_answer = llm.chat(
-            "你是学习助手。只能用给定证据回答，必须用 [1] 这样的编号标注引用；证据不够就直说无法确认。",
+            "你是学习助手。只能用给定证据回答，必须用 [1] 这样的编号标注引用；"
+            "最近对话和当前关卡只用于理解代词与上下文，不能替代证据；证据不够就直说无法确认。",
+            f"当前关卡：{current_concept.name if current_concept else '未知'}\n"
+            f"最近对话：\n{dialogue or '（无）'}\n"
             f"问题：{question}\n证据：\n{ev_text}",
         )
         if model_answer:
@@ -299,9 +437,11 @@ def ask(db: Session, course, question: str) -> dict:
                 content=answer,
                 meta={
                     "kind": "qa",
+                    "conversation_id": conversation.id,
                     "declined": True,
                     "model_declined": True,
                     "concept_code": code,
+                    "stage_id": stage.id if stage else None,
                     "auto_swapped": swapped,
                     "citations": citations,
                 },
@@ -322,7 +462,14 @@ def ask(db: Session, course, question: str) -> dict:
             course_id=course.id,
             role="assistant",
             content=answer,
-            meta={"kind": "qa", "declined": False, "citations": citations},
+            meta={
+                "kind": "qa",
+                "conversation_id": conversation.id,
+                "declined": False,
+                "stage_id": stage.id if stage else None,
+                "concept_code": current_concept.code if current_concept else None,
+                "citations": citations,
+            },
         )
     )
     db.commit()

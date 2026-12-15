@@ -47,28 +47,47 @@ def record_attempt(
     return attempt, correct, cause
 
 
+def _first_evidence_per_question(rows: list[LedgerEntry]) -> list[LedgerEntry]:
+    """同一题版本只认第一条有效独立证据；重复提交不重复计分。"""
+    ordered = sorted(rows, key=lambda row: row.id)
+    seen: set[int] = set()
+    picked: list[LedgerEntry] = []
+    for row in ordered:
+        if row.question_id in seen:
+            continue
+        seen.add(row.question_id)
+        picked.append(row)
+    return picked
+
+
 def mastery_for(db, course_id: int, dims: list[str]) -> dict:
     out: dict[str, dict] = {}
     for dim in dims:
         rows = (
             db.query(LedgerEntry)
             .filter(LedgerEntry.course_id == course_id, LedgerEntry.dimension == dim)
-            .order_by(LedgerEntry.id.desc())
+            .order_by(LedgerEntry.id)
             .all()
         )
-        seen: set[int] = set()
-        picked: list[float] = []
-        for r in rows:
-            if r.question_id in seen:
-                continue
-            seen.add(r.question_id)
-            picked.append(r.score)
-            if len(picked) == 3:
-                break
+        picked = _first_evidence_per_question(rows)[-3:]
+        evidence = []
+        for row in picked:
+            question = db.get(Question, row.question_id)
+            evidence.append(
+                {
+                    "question_id": row.question_id,
+                    "stem": question.stem if question else "",
+                    "score": row.score,
+                    "created_at": row.created_at.isoformat(),
+                    "attempt_id": row.attempt_id,
+                }
+            )
         out[dim] = {
-            "score": round(sum(picked) / len(picked), 1) if picked else None,
+            "score": round(sum(r.score for r in picked) / len(picked), 1) if picked else None,
             "samples": len(picked),
             "tested": bool(picked),
+            "provisional": len(picked) == 1,
+            "evidence": evidence,
         }
     return out
 
@@ -89,21 +108,22 @@ def concept_accuracy(db, course_id: int, concept_code: str) -> float | None:
         )
         .all()
     )
-    if not rows:
+    picked = _first_evidence_per_question(rows)
+    if not picked:
         return None
-    return round(sum(r.score for r in rows) / len(rows), 1)
+    return round(sum(r.score for r in picked) / len(picked), 1)
 
 
 def concept_evidence_count(db, course_id: int, concept_code: str) -> int:
-    return int(
-        db.query(func.count(LedgerEntry.id))
+    rows = (
+        db.query(LedgerEntry)
         .filter(
             LedgerEntry.course_id == course_id,
             LedgerEntry.concept_code == concept_code,
         )
-        .scalar()
-        or 0
+        .all()
     )
+    return len({row.question_id for row in rows})
 
 
 def consecutive_wrong(db, course_id: int, concept_code: str, limit: int = 10) -> int:

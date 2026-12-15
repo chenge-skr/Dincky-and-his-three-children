@@ -78,13 +78,22 @@ export default function Build() {
   return (
     <div className="mx-auto flex min-h-full max-w-[430px] flex-col bg-slate-50 px-5 pt-16 pb-12">
       <p className="text-xs tracking-widest text-slate-400">正在编课</p>
-      <h1 className="mt-2 text-2xl font-semibold text-slate-900">三步就绪后开始学习</h1>
+      <h1 className="mt-2 text-2xl font-semibold text-slate-900">首关就绪后就能开始学习</h1>
       <p className="mt-1 text-sm text-slate-500">首关准备好就能学，其余内容后台继续补。</p>
 
       {working && (
         <p className="mt-4 rounded-xl bg-blue-50 px-3 py-2 text-[11px] leading-5 text-blue-700">
           后台构建中（阶段：{data.job_phase ?? "准备中"}），页面会自动刷新，不需要保持强制等待。
         </p>
+      )}
+
+      {data.first_stage_ready && !data.ready && (
+        <button
+          onClick={() => navigate(`/courses/${id}`)}
+          className="mt-4 w-full rounded-xl bg-slate-900 py-3 text-sm font-medium text-white"
+        >
+          先学已就绪的首关 →
+        </button>
       )}
 
       {uploadFailures.length > 0 && (

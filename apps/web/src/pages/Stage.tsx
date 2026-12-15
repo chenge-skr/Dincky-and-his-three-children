@@ -194,7 +194,7 @@ export default function Stage() {
                 {card.payload.options?.map((opt) => {
                   const active = selected === opt.id;
                   const showState = feedback !== null;
-                  const isRight = Boolean(opt.correct);
+                  const isRight = feedback?.correct_option_id === opt.id;
                   return (
                     <button
                       key={opt.id}
@@ -257,6 +257,16 @@ export default function Stage() {
                 {summary.data.accuracy === null ? "未测" : `${summary.data.accuracy} 分`}
               </p>
               <p>独立证据：{summary.data.evidence_count} 条</p>
+              <div className="mt-2 grid grid-cols-2 gap-1">
+                {Object.entries(summary.data.dimensions)
+                  .filter(([, dim]) => dim.tested)
+                  .map(([name, dim]) => (
+                    <p key={name} className="text-[10px] text-slate-500">
+                      {name}：{dim.score}
+                      {dim.provisional ? "（暂定）" : `（样本${dim.samples}）`}
+                    </p>
+                  ))}
+              </div>
             </div>
           )}
         </article>
@@ -280,6 +290,14 @@ export default function Stage() {
               <p className="mt-1 text-[12px] text-amber-700">
                 连续两轮没过：先退到更小的前置点，原关已标待复测
               </p>
+            )}
+            {feedback.prerequisite && (
+              <div className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-[11px] leading-5 text-amber-800">
+                <p className="font-medium">
+                  {feedback.prerequisite.title}（约 {feedback.prerequisite.minutes} 分钟，可跳过）
+                </p>
+                <p>{feedback.prerequisite.text}</p>
+              </div>
             )}
             {feedback.ability && (
               <p className="mt-1 text-[11px] text-slate-500">

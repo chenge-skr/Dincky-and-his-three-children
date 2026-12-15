@@ -21,7 +21,8 @@ def estimate_stage_minutes(cards: list[Card]) -> int:
             total += 2
         else:
             total += 1
-    return max(8, min(45, round(total)))
+    # 设计稿要求一关控制在 6–12 分钟；过长内容应拆分知识点，而不是继续拉长单关。
+    return max(6, min(12, round(total)))
 
 
 def refresh_stage_estimate(db: Session, stage: Stage, concept: Concept | None = None) -> int:
@@ -59,15 +60,20 @@ def card_to_dict(db: Session, card: Card) -> dict:
             .first()
         )
         if q:
+            # 发到学生端只保留选项 id 与文本；对错/错因/补救必须等交卷后由服务端返回。
+            safe_options = [
+                {"id": option.get("id"), "text": option.get("text", "")}
+                for option in (q.options or [])
+                if isinstance(option, dict)
+            ]
             payload.update(
                 {
                     "question_id": q.id,
                     "stem": q.stem,
-                    "options": q.options,
+                    "options": safe_options,
                     "dimension": q.dimension,
                     "concept_code": q.concept_code,
                     "citations": q.citations or [],
-                    "repair_log": q.repair_log or [],
                 }
             )
     return {

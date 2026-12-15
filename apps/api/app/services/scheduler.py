@@ -88,7 +88,13 @@ def _candidate(
         ):
             continue
         info = _stage_info(db, course.id, concept.code, ability.theta, items)
-        priority = 1 if stage.status == "needs_retest" else 0
+        priority = (
+            2
+            if stage.status == "qa_focus"
+            else 1
+            if stage.status == "needs_retest"
+            else 0
+        )
         key = (priority, info, -stage.order_index)
         if best is None or key > best["key"]:
             best = {
@@ -240,7 +246,8 @@ def select_next_stage(db: Session, course) -> dict:
         reordered = stage.id != current_stage.id
         if best["priority"]:
             reason = (
-                f"先处理待复测关卡；当前能力下信息量 {info}，先修条件已满足"
+                "先处理待复测/高频提问关卡；"
+                f"当前能力下信息量 {info}，先修条件已满足"
             )
         else:
             reason = (

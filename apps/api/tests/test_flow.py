@@ -4,8 +4,9 @@ import pytest
 from fastapi.testclient import TestClient
 from pathlib import Path
 
-from app.core.db import Base, engine
+from app.core.db import Base, SessionLocal, engine
 from app.main import app
+from app.models.entities import Question
 
 
 @pytest.fixture(scope="module")
@@ -14,6 +15,15 @@ def client():
     Base.metadata.create_all(engine)
     with TestClient(app) as c:
         yield c
+
+
+def _answer_options(question_id: int) -> tuple[str, str]:
+    with SessionLocal() as db:
+        question = db.get(Question, question_id)
+        assert question is not None
+        right = next(o["id"] for o in question.options if o.get("correct"))
+        wrong = next(o["id"] for o in question.options if not o.get("correct"))
+        return right, wrong
 
 
 def _next_question(client, cid):
@@ -46,7 +56,7 @@ def test_retest_always_available(client):
     ).json()["id"]
     cur = _next_question(client, cid)
     payload = cur["card"]["payload"]
-    wrong = next(o["id"] for o in payload["options"] if not o.get("correct"))
+    _, wrong = _answer_options(payload["question_id"])
     res = client.post(
         f"/courses/{cid}/events",
         json={"type": "answer", "question_id": payload["question_id"], "selected": wrong},
@@ -77,7 +87,7 @@ def test_prereq_descent(client):
     assert payload, "没走到全概率公式的题"
 
     qid = payload["question_id"]
-    wrong = next(o["id"] for o in payload["options"] if not o.get("correct"))
+    _, wrong = _answer_options(qid)
 
     first = client.post(
         f"/courses/{cid}/events",
@@ -209,7 +219,7 @@ def test_calibration_elo_and_rework(client):
 
     cur = _next_question(client, cid)
     payload = cur["card"]["payload"]
-    right = next(o["id"] for o in payload["options"] if o.get("correct"))
+    right, _ = _answer_options(payload["question_id"])
 
     res = client.post(
         f"/courses/{cid}/events",
@@ -305,7 +315,7 @@ def test_second_course_share_handoff(client):
     ).json()
     cur = _next_question(client, prob["id"])
     payload = cur["card"]["payload"]
-    wrong = next(o["id"] for o in payload["options"] if not o.get("correct"))
+    _, wrong = _answer_options(payload["question_id"])
     client.post(
         f"/courses/{prob['id']}/events",
         json={"type": "answer", "question_id": payload["question_id"], "selected": wrong},
@@ -929,7 +939,10 @@ def test_solver_conflict_triggers_rule_debate(client, monkeypatch):
         client.post(f"/courses/{course['id']}/events", json={"type": "skip"})
     question_cards = [c for c in payloads if c["type"] == "question"]
     assert question_cards
-    assert any("debate" in log for log in question_cards[0]["payload"].get("repair_log", []))
+    question_id = question_cards[0]["payload"]["question_id"]
+    with SessionLocal() as db:
+        question = db.get(Question, question_id)
+        assert any("debate" in log for log in (question.repair_log or []))
 
 
 def test_search_build_from_offline_corpus(client):
@@ -1134,7 +1147,7 @@ def test_swap_source_fills_gap(client):
 
     cur = _next_question(client, cid)
     payload = cur["card"]["payload"]
-    wrong_option = next(o["id"] for o in payload["options"] if not o.get("correct"))
+    _, wrong_option = _answer_options(payload["question_id"])
 
     res = client.post(
         f"/courses/{cid}/events",
@@ -1218,7 +1231,7 @@ def test_help_gradient(client):
 
     # 用过帮助后再答对，服务端记辅助完成，不进雷达
     payload = cur["card"]["payload"]
-    right = next(o["id"] for o in payload["options"] if o.get("correct"))
+    right, _ = _answer_options(payload["question_id"])
     res = client.post(
         f"/courses/{cid}/events",
         json={"type": "answer", "question_id": qid, "selected": right, "help_level": 0},

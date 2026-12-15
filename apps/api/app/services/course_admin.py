@@ -15,8 +15,11 @@ from ..models.entities import (
     Card,
     Concept,
     ConceptEdge,
+    Conversation,
     Course,
+    CourseGoal,
     DebateSession,
+    EventReceipt,
     Evidence,
     GapEvent,
     HandoffLink,
@@ -26,6 +29,8 @@ from ..models.entities import (
     Message,
     Question,
     Resource,
+    Review,
+    SearchJob,
     ShareLink,
     SourceDiff,
     Stage,
@@ -57,6 +62,11 @@ def delete_course(db: Session, course_id: int) -> bool:
     if resource_ids:
         remove(SubtitleCue, SubtitleCue.resource_id.in_(resource_ids))
 
+    remove(EventReceipt, EventReceipt.course_id == course_id)
+    remove(Review, Review.course_id == course_id)
+    remove(SearchJob, SearchJob.course_id == course_id)
+    remove(CourseGoal, CourseGoal.course_id == course_id)
+    remove(Conversation, Conversation.course_id == course_id)
     remove(BuildJob, BuildJob.course_id == course_id)
     remove(ShareLink, ShareLink.course_id == course_id)
     remove(HandoffLink, HandoffLink.course_id == course_id)

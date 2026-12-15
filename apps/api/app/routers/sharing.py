@@ -23,7 +23,7 @@ from ..schemas import (
     ShareOut,
     ShareStage,
 )
-from ..services.catalog import DIMENSIONS
+from ..services.catalog import course_dimensions
 from ..services.planner import build_plan
 from ..services.scoring import concept_accuracy, mastery_for
 
@@ -130,7 +130,7 @@ def read_share(token: str, db: Session = Depends(get_db)):
         mode=course.mode,
         budget_note=plan["budget_note"],
         stages=stages,
-        mastery=mastery_for(db, course.id, DIMENSIONS),
+        mastery=mastery_for(db, course.id, course_dimensions(db, course)),
         coverage=coverage,
         evidences=evidences,
     )

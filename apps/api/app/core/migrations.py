@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import text
@@ -17,7 +18,36 @@ from .db import engine as default_engine
 # (版本号, 按顺序执行的 SQL 列表)。版本号只追加，不修改已发布版本。
 MIGRATIONS: list[tuple[str, list[str]]] = [
     ("0001_baseline", []),
+    (
+        "0002_content_review",
+        [
+            "ALTER TABLE courses ADD COLUMN content_version INTEGER DEFAULT 1",
+            "ALTER TABLE courses ADD COLUMN content_frozen_at DATETIME",
+            "ALTER TABLE questions ADD COLUMN review_status VARCHAR(16) DEFAULT 'approved'",
+            "ALTER TABLE questions ADD COLUMN version INTEGER DEFAULT 1",
+        ],
+    ),
 ]
+
+
+def _skip_existing_column(conn, statement: str) -> bool:
+    """create_all 已建出的新库不需要再执行 ADD COLUMN；旧库则补列。"""
+    match = re.match(
+        r"ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)",
+        statement,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return False
+    table, column = match.group(1), match.group(2)
+    table_exists = conn.execute(
+        text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:name"),
+        {"name": table},
+    ).first()
+    if not table_exists:
+        return True
+    columns = conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
+    return any(row[1] == column for row in columns)
 
 
 def run_migrations(target: Engine | None = None) -> list[str]:
@@ -39,6 +69,8 @@ def run_migrations(target: Engine | None = None) -> list[str]:
             if version in existing:
                 continue
             for statement in statements:
+                if _skip_existing_column(conn, statement):
+                    continue
                 conn.execute(text(statement))
             conn.execute(
                 text(

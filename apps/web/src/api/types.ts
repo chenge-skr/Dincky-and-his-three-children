@@ -15,7 +15,54 @@ export interface Course {
   deadline_days: number;
   daily_minutes: number;
   status: string;
+  content_version?: number;
+  content_frozen_at?: string | null;
   supports_derivation?: boolean;
+}
+
+export interface DraftQuestion {
+  id: number;
+  concept_code: string;
+  concept_name: string;
+  stem: string;
+  dimension: string;
+  review_status: string;
+  version: number;
+}
+
+export interface CleanupMember {
+  stage_id: number;
+  concept_code: string;
+  name: string;
+  order: number;
+}
+
+export interface CleanupGroup {
+  key: string;
+  keep: CleanupMember;
+  merge: CleanupMember[];
+}
+
+export interface CleanupPreview {
+  course_id: number;
+  current_stage_id: number | null;
+  groups: CleanupGroup[];
+  eligible: number;
+}
+
+export interface DraftsInfo {
+  course_id: number;
+  content_version: number;
+  frozen_at: string | null;
+  drafts: DraftQuestion[];
+}
+
+export interface GoalInfo {
+  course_id: number;
+  goal_type: string;
+  acceptance: string;
+  note: string;
+  dimensions: string[];
 }
 
 export interface IntakeResult {
@@ -66,6 +113,7 @@ export interface StageItem {
   done_cards: number;
   accuracy: number | null;
   needs_retest: boolean;
+  qa_focus?: boolean;
 }
 
 export interface Stages {
@@ -86,7 +134,7 @@ export interface NextStageResult {
 export interface CoverageRow {
   code: string;
   name: string;
-  status: "ready" | "preparing" | "gap";
+  status: "ready" | "preparing" | "gap" | "skipped";
   materials: string[];
   gap_reason: string | null;
   gap_signals: number;
@@ -98,10 +146,20 @@ export interface Coverage {
   gap_count: number;
 }
 
+export interface DimensionEvidence {
+  question_id: number;
+  stem: string;
+  score: number;
+  created_at: string;
+  attempt_id: number;
+}
+
 export interface Dimension {
   score: number | null;
   samples: number;
   tested: boolean;
+  provisional?: boolean;
+  evidence?: DimensionEvidence[];
 }
 
 export interface Mastery {
@@ -112,7 +170,6 @@ export interface Mastery {
 export interface Option {
   id: string;
   text: string;
-  correct?: boolean;
 }
 
 export interface CardPayload {
@@ -157,7 +214,9 @@ export interface Remedy {
 
 export interface EventResponse {
   correct: boolean | null;
+  correct_option_id?: string | null;
   error_cause: string | null;
+  deduplicated?: boolean;
   remedy: Remedy | null;
   inserted: Card[];
   next_card: Card | null;
@@ -165,6 +224,7 @@ export interface EventResponse {
   help: { level: number; title: string; content: string } | null;
   independent: boolean | null;
   descent: { from: string; to: string; title: string } | null;
+  prerequisite: { title: string; text: string; target: string; minutes: number } | null;
   ability: {
     theta_before: number;
     theta_after: number;
@@ -222,6 +282,10 @@ export interface ResourceItem {
   evidences: number;
   note?: string | null;
   parser?: string | null;
+  license?: string | null;
+  load_status?: string | null;
+  available?: boolean;
+  authority?: string | null;
 }
 
 export interface UploadResult {
@@ -247,6 +311,7 @@ export interface BuildInfo {
   status: string;
   steps: BuildStep[];
   first_stage_id: number | null;
+  first_stage_ready?: boolean;
   ready: boolean;
   job_status?: string | null;
   job_phase?: string | null;
@@ -261,6 +326,56 @@ export interface SwapResult {
   title: string | null;
 }
 
+export interface ReportInfo {
+  course_id: number;
+  subject: string;
+  goal_type: string;
+  acceptance: string;
+  content_version: number;
+  passed: boolean;
+  overall: number | null;
+  independent_questions: number;
+  question_count: number;
+  attempt_count: number;
+  independent_attempt_count: number;
+  review_due: number;
+  review_upcoming: number;
+  unresolved_gaps: number;
+  unresolved_gap_names: string[];
+  dimensions: Record<string, Dimension>;
+  requirements: { min_score: number; min_evidence: number };
+  missing: string[];
+  error_causes: { cause: string; count: number }[];
+  study_minutes: number;
+  study_cards: number;
+}
+
+export interface ReviewQuestion {
+  review_id: number;
+  question_id: number;
+  concept_code: string;
+  concept_name: string;
+  stem: string;
+  options: Option[];
+  due_at: string;
+  stage_id: number | null;
+}
+
+export interface Reviews {
+  course_id: number;
+  due: ReviewQuestion[];
+  upcoming: number;
+}
+
+export interface TodayPlanItem {
+  stage_id: number;
+  concept_code: string;
+  concept_name: string;
+  card_type: string;
+  title: string;
+  minutes: number;
+}
+
 export interface TodayInfo {
   day: string;
   used_minutes: number;
@@ -268,6 +383,7 @@ export interface TodayInfo {
   remaining_minutes: number;
   cards_done: number;
   exhausted: boolean;
+  plan?: TodayPlanItem[];
 }
 
 export interface QuestionBrief {

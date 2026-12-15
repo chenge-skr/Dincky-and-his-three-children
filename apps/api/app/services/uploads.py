@@ -644,11 +644,34 @@ _GENERIC_CONCEPT_NAMES = {
 }
 
 
-def _is_generic_concept_name(name: str) -> bool:
+_CODE_CONCEPT = re.compile(
+    r"^\s*(?:;|//|#)?\s*"
+    r"(MOV|PUSH|POP|CALL|JMP|JZ|JNZ|CMP|ADD|SUB|INC|DEC|LEA|INT|RET|"
+    r"DB|DW|DD|ASSUME|SEGMENT|ENDS|PROC|ENDP)\b",
+    re.IGNORECASE,
+)
+_EXAMPLE_CONCEPT = re.compile(r"^(?:例题?|例\s*\d)")
+
+
+def _is_generic_concept_name(
+    name: str,
+    display_name: str | None = None,
+    subject: str | None = None,
+) -> bool:
     value = (name or "").strip()
     if not value or value.lower() in _GENERIC_CONCEPT_NAMES:
         return True
-    return bool(re.fullmatch(r"第\s*\d+\s*节", value))
+    if re.fullmatch(r"第\s*\d+\s*[章节]", value):
+        return True
+    if _CODE_CONCEPT.match(value) or _EXAMPLE_CONCEPT.match(value):
+        return True
+    if subject and re.fullmatch(rf"{re.escape(subject.strip())}\s*\d{{1,2}}", value):
+        return True
+    if display_name:
+        base = Path(display_name).stem.strip()
+        if base and value in {base, re.sub(r"\d+$", "", base)}:
+            return True
+    return False
 
 
 def _derive_candidate_concepts(
@@ -706,11 +729,11 @@ def _derive_candidate_concepts(
         elif pdf_single is not None:
             derived = pdf_single
     if derived:
-        meaningful = [c for c in derived if not _is_generic_concept_name(c["name"])]
+        meaningful = [c for c in derived if not _is_generic_concept_name(c["name"], display_name)]
         generic_slides = [
             slide
             for concept in derived
-            if _is_generic_concept_name(concept["name"])
+            if _is_generic_concept_name(concept["name"], display_name)
             for slide in concept["slides"]
         ]
         if not meaningful:
@@ -928,6 +951,31 @@ def _derive_structure(
                     derived = reshaped
             elif pdf_single is not None:
                 derived = pdf_single
+        meaningful = [
+            c
+            for c in derived
+            if not _is_generic_concept_name(c["name"], subject=course.subject)
+        ]
+        generic_slides = [
+            slide
+            for concept in derived
+            if _is_generic_concept_name(concept["name"], subject=course.subject)
+            for slide in concept["slides"]
+        ]
+        if not meaningful:
+            derived = [
+                {
+                    "code": "m1",
+                    "name": course.subject,
+                    "slides": sorted({b["page"] for b in blocks}),
+                }
+            ]
+        else:
+            if generic_slides:
+                meaningful[-1]["slides"] = sorted(
+                    set(meaningful[-1]["slides"]) | set(generic_slides)
+                )
+            derived = meaningful
         concepts_created = material_service.create_structure(db, course, blocks, derived)
         concepts = db.query(Concept).filter_by(course_id=course_id).all()
         for item in derived:
@@ -1163,9 +1211,15 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
     note = conversion_note
     if not blocks and not note:
         note = "未解析出文本证据（可能是纯图片/扫描件；安装 OCR 引擎后可识别）"
+    authority = (
+        "syllabus"
+        if re.search(r"(教学)?(大纲|考纲)|syllabus", filename, flags=re.IGNORECASE)
+        else ""
+    )
     meta = {
         **meta,
         "parser": parser_label,
+        "authority": authority,
         "pages": meta.get("pages") or meta.get("slides") or 0,
         "note": note,
         "filename": filename_key,
@@ -1474,6 +1528,15 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
                 ),
             ],
         )
+    if authority == "syllabus":
+        syllabus_codes = {
+            evidence.concept_code
+            for evidence in db.query(Evidence).filter_by(resource_id=resource.id).all()
+            if evidence.concept_code
+        }
+        for concept in db.query(Concept).filter_by(course_id=course_id).all():
+            if concept.code in syllabus_codes:
+                concept.weight = max(float(concept.weight or 0), 0.6)
     db.commit()
     return {
         "resource_id": resource.id,

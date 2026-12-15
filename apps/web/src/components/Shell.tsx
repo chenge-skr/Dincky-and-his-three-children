@@ -11,6 +11,7 @@ const MODE_DOT: Record<string, string> = {
 
 const COURSE_QUERY_KEYS = new Set([
   "course",
+  "goal",
   "plan",
   "stages",
   "coverage",
@@ -27,6 +28,9 @@ const COURSE_QUERY_KEYS = new Set([
   "traces",
   "current",
   "calibration",
+  "reviews",
+  "report",
+  "drafts",
 ]);
 
 export default function Shell() {
@@ -85,6 +89,8 @@ export default function Shell() {
     ? [
         { label: "学习总览", to: `/courses/${cid}` },
         { label: "课内问答", to: `/courses/${cid}/chat` },
+        { label: "复习队列", to: `/courses/${cid}/reviews` },
+        { label: "学习报告", to: `/courses/${cid}/report` },
         { label: "课程质检", to: `/courses/${cid}/qc` },
         ...(active?.supports_derivation
           ? [{ label: "推导批改", to: `/courses/${cid}/derive` }]
