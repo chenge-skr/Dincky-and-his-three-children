@@ -4,6 +4,7 @@
 
 ```bash
 python -m pip install -r requirements.txt
+python -m pip install -r requirements-optional.txt   # 可选：PyMuPDF（PDF 页内 bbox/页图）、OCR 等
 python -m uvicorn app.main:app --reload --port 8000
 python -m app.seed --mode steady
 python -m pytest
@@ -29,7 +30,7 @@ BOCHA_API_KEY=
 SERPER_API_KEY=
 ```
 
-保存后**重启后端**（前端不用重启）。没填 key 时自动降级为离线演示，不报错。
+模型/搜索 key 支持热读取（`.env` 保存后通常无需重启）；`OFFLINE_MODE` 等启动配置修改后需要重启后端。没填 key 时自动降级为离线演示，不报错。
 
 也可以临时用 PowerShell 环境变量（只对当前终端生效，优先级高于 .env）：
 

@@ -13,8 +13,5 @@ pypdf>=4.0
 msdoc2docx>=0.36
 ppt2pptx>=0.4
 msxls2xlsx>=0.1.2
-# PDF 逐页 bbox 与页图；未安装时仍自动退回 pypdf 纯文本
-pymupdf>=1.24
-# 可选 OCR（图片/扫描 PDF）：安装任意一个即可，未安装时保持诚实降级
-# rapidocr-onnxruntime>=1.4
-# pytesseract>=0.3.10
+# PDF 页内 bbox/页图、OCR 等增强依赖见 requirements-optional.txt；
+# 未安装时保持诚实降级（PDF 退回 pypdf 纯文本，OCR 不可用）。

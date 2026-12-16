@@ -2,8 +2,9 @@
 // 轻量浏览器 E2E：用本机 Chrome + CDP 检查学习总览、复习队列、学习报告。
 // 运行：node scripts/e2e_smoke.mjs
 import { spawn } from "node:child_process";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const chrome =
@@ -11,9 +12,33 @@ const chrome =
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const port = Number(process.env.E2E_CDP_PORT || 9333);
 const base = process.env.E2E_BASE_URL || "http://127.0.0.1:5173";
-const courseId = process.env.E2E_COURSE_ID || "1";
-const profile = join(process.cwd(), "data", "test-work", `e2e-profile-${process.pid}`);
-mkdirSync(profile, { recursive: true });
+const api = process.env.E2E_API_URL || "http://127.0.0.1:8000";
+
+async function resolveCourseId() {
+  if (process.env.E2E_COURSE_ID) return process.env.E2E_COURSE_ID;
+  const courses = await fetch(`${api}/courses`).then((response) => {
+    if (!response.ok) throw new Error(`GET ${api}/courses -> ${response.status}`);
+    return response.json();
+  });
+  const ready = courses.filter((course) => course.status === "ready");
+  const picked =
+    ready.find((course) => course.pack_id === "probability-v1") || ready[0];
+  if (picked) return String(picked.id);
+  // 空库时补建一门预置课，保证脚本在全新环境也能跑。
+  const created = await fetch(`${api}/courses`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode: "steady", deadline_days: 7, daily_minutes: 30 }),
+  }).then((response) => {
+    if (!response.ok) throw new Error(`POST ${api}/courses -> ${response.status}`);
+    return response.json();
+  });
+  return String(created.id);
+}
+
+const courseId = await resolveCourseId();
+// 放在系统临时目录，避免 Vite 在 apps/web 下监听 Chrome 锁定的 profile 文件而崩溃。
+const profile = mkdtempSync(join(tmpdir(), "ai-learning-e2e-"));
 
 const child = spawn(
   chrome,
@@ -115,6 +140,7 @@ try {
     const coverage = find("覆盖情况");
     const materials = find("我的资料");
     const coverageBody = coverage ? coverage.querySelector('[class*="overflow-y-auto"]') : null;
+    const coverageStyle = coverageBody ? getComputedStyle(coverageBody) : null;
     const cr = coverage ? coverage.getBoundingClientRect() : null;
     const mr = materials ? materials.getBoundingClientRect() : null;
     return {
@@ -123,7 +149,10 @@ try {
       hasCoverage: Boolean(coverage),
       hasMaterials: Boolean(materials),
       bottomDelta: cr && mr ? Math.round(Math.abs(cr.bottom - mr.bottom)) : null,
-      coverageScrolls: Boolean(coverageBody && coverageBody.scrollHeight > coverageBody.clientHeight),
+      // 课程内容多少会影响是否真的出现滚动条；这里检查"是否具备可滚动容器"，不把内容数量当作布局 bug。
+      coverageScrollable: Boolean(
+        coverageBody && coverageStyle && /auto|scroll/.test(coverageStyle.overflowY),
+      ),
       hasQaCard: Boolean(find("课内问答")),
       hasTermsCard: Boolean(find("双语术语本")),
       hasCollapseKey: coverage ? coverage.textContent.includes("收起") : false,
@@ -144,14 +173,14 @@ try {
     coveragePresent: overview.hasCoverage,
     materialsPresent: overview.hasMaterials,
     bottomAligned: overview.bottomDelta !== null && overview.bottomDelta <= 4,
-    coverageScrolls: overview.coverageScrolls,
+    coverageScrollable: overview.coverageScrollable,
     noQaCard: !overview.hasQaCard,
     noTermsCard: !overview.hasTermsCard,
     noCollapseKey: !overview.hasCollapseKey,
     reviewsPage: reviews.heading === "复习队列",
     reportPage: report.body.includes("结课验收"),
   };
-  console.log(JSON.stringify({ overview, reviews, report, checks }, null, 2));
+  console.log(JSON.stringify({ courseId, overview, reviews, report, checks }, null, 2));
   if (Object.values(checks).some((value) => !value)) {
     process.exitCode = 1;
   }

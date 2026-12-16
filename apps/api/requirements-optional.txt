@@ -1,0 +1,9 @@
+# 可选增强依赖；按需安装，不装不会阻止主服务启动。
+# 安装后：PDF 得到页内 bbox/页图；OCR 可处理图片型资料。
+
+# PDF 逐页 bbox + 页图（本仓库在 Python 3.12 下验证过其代码路径；下载体积较大）
+pymupdf>=1.24
+
+# OCR 二选一；RapidOCR 还会带来 numpy/onnxruntime 等较大依赖
+# rapidocr-onnxruntime>=1.4
+# pytesseract>=0.3.10

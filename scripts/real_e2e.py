@@ -76,11 +76,11 @@ def main() -> int:
             questions += 1
             p = card["payload"]
             opts = p.get("options", [])
-            correct = [o["id"] for o in opts if o.get("correct")]
             say(f"题{questions}: {p.get('stem', '')[:70]}")
-            say(f"   选项 {len(opts)} 个，正确项 {correct}，引用 {len(p.get('citations') or [])} 条")
-            for log in p.get("repair_log") or []:
-                say(f"   修复/裁决记录: {str(log)[:200]}")
+            say(
+                f"   选项 {len(opts)} 个（答题卡只下发选项文本；答案由交卷后服务端返回），"
+                f"引用 {len(p.get('citations') or [])} 条"
+            )
         c.post(f"/courses/{cid}/events", json={"type": "skip"})
     say(f"共生成题目数: {questions}")
 

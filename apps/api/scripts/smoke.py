@@ -11,8 +11,12 @@ from pathlib import Path
 
 import httpx
 
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts"))
+from preset_answers import correct_id, wrong_id  # noqa: E402
+
 BASE = "http://127.0.0.1:8000"
-OUT = Path(__file__).resolve().parents[3] / "data" / "smoke_report.txt"
+OUT = ROOT / "data" / "smoke_report.txt"
 lines: list[str] = []
 
 
@@ -91,7 +95,7 @@ def main() -> int:
     say("=" * 72)
     say("5. 用过帮助再答对：记辅助完成，不进雷达")
     say("=" * 72)
-    right = next(o["id"] for o in payload["options"] if o.get("correct"))
+    right = correct_id(payload)
     r = c.post(
         f"/courses/{cid}/events",
         json={"type": "answer", "question_id": qid, "selected": right, "help_level": 0},
@@ -115,7 +119,7 @@ def main() -> int:
             break
         c.post(f"/courses/{cid2}/events", json={"type": "skip"})
     p2 = cur2["card"]["payload"]
-    wrong = next(o["id"] for o in p2["options"] if not o.get("correct"))
+    wrong = wrong_id(p2)
     r = c.post(
         f"/courses/{cid2}/events",
         json={"type": "answer", "question_id": p2["question_id"], "selected": wrong, "help_level": 0},
@@ -233,7 +237,7 @@ def main() -> int:
         c.post(f"/courses/{cid}/events", json={"type": "skip"})
     if cur and cur["card"]["type"] == "question":
         payload = cur["card"]["payload"]
-        right = next(o["id"] for o in payload["options"] if o.get("correct"))
+        right = correct_id(payload)
         res = c.post(
             f"/courses/{cid}/events",
             json={"type": "answer", "question_id": payload["question_id"], "selected": right},

@@ -10,6 +10,8 @@ from pathlib import Path
 
 import httpx
 
+from preset_answers import correct_id, wrong_id
+
 BASE = "http://127.0.0.1:8000"
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "demo_report.txt"
@@ -86,7 +88,7 @@ def main() -> int:
     say("④ 答错 → 错因 → 补救 → 换题复测")
     cur = walk_to(c, cid, "question")
     payload = cur["card"]["payload"]
-    wrong = next(o["id"] for o in payload["options"] if not o.get("correct"))
+    wrong = wrong_id(payload)
     res = c.post(
         f"/courses/{cid}/events",
         json={"type": "answer", "question_id": payload["question_id"], "selected": wrong},
@@ -101,7 +103,7 @@ def main() -> int:
     retest = c.get(f"/courses/{cid}/current").json()
     check("补救后是复测新题", retest["card"]["type"] == "question" and bool(retest["card"]["payload"].get("retest_of")))
     rp = retest["card"]["payload"]
-    right = next(o["id"] for o in rp["options"] if o.get("correct"))
+    right = correct_id(rp)
     ok = c.post(
         f"/courses/{cid}/events",
         json={"type": "answer", "question_id": rp["question_id"], "selected": right},

@@ -135,9 +135,9 @@ FastAPI + Pydantic v2 + SQLAlchemy 2 + SQLite(WAL)
 
 - **后端**：FastAPI、Pydantic v2、SQLAlchemy 2、SQLite WAL；启动时执行幂等迁移；
 - **前端**：React 18、TypeScript、Vite、Tailwind CSS、TanStack Query；
-- **解析**：python-pptx、python-docx、pypdf/PyMuPDF（可选）、Pillow、可选 OCR、旧版 Office 纯 Python 转换；
+- **解析**：python-pptx、python-docx、pypdf/PyMuPDF（可选）、Pillow、可选 OCR、旧版 Office 纯 Python 转换；可选依赖见 `requirements-optional.txt`；
 - **模型**：DeepSeek 可选，`data/`、`.env` 不进入仓库；
-- **测试**：pytest 94 条；Chrome/CDP E2E 冒烟脚本。
+- **测试**：pytest 95 条（未装可选 PyMuPDF 时 2 条 PDF 用例跳过）；Chrome/CDP E2E 冒烟脚本。
 
 ## 快速开始
 
@@ -146,6 +146,8 @@ FastAPI + Pydantic v2 + SQLAlchemy 2 + SQLite(WAL)
 ```powershell
 cd apps/api
 python -m pip install -r requirements.txt
+# 可选增强：装 PyMuPDF 后才有 PDF 页内 bbox/页图；不装时退回 pypdf 纯文本
+python -m pip install -r requirements-optional.txt
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -192,20 +194,23 @@ OFFLINE_MODE=0
 cd apps/api
 python -m pytest -q
 
+# 可选：启用 PDF 页内 bbox/页图（不装时 PDF 相关测试会跳过 2 条）
+python -m pip install -r requirements-optional.txt
+
 # 前端类型检查和构建
 cd ../web
 pnpm exec tsc --noEmit -p tsconfig.json
 pnpm build
 
-# 浏览器 E2E（需本机 Chrome、前后端已启动）
+# 浏览器 E2E（需本机 Chrome、前后端已启动；脚本自动选/建概率论课程）
 pnpm test:e2e
 ```
 
 当前验证状态：
 
-- 后端：**94 passed**
+- 后端：当前环境 93 passed、2 skipped（缺可选 PyMuPDF）；装 `requirements-optional.txt` 后 PDF 用例会执行
 - 前端：TypeScript 通过、Vite 生产构建通过
-- 浏览器 E2E：学习总览、覆盖滚动与底边对齐、复习队列页、学习报告页通过
+- 浏览器 E2E：学习总览、覆盖容器可滚动与底边对齐、复习队列页、学习报告页通过；Chrome profile 用系统临时目录
 
 ## 目录结构
 
@@ -231,6 +236,7 @@ data/              本地数据库/上传/缓存（不提交）
 
 - 视频只保留 `Resource(kind="video")`、`SubtitleCue`、`t_start/t_end` 和既有视频问答接口；**本仓库不自动做 ASR、转写、抽帧或字幕生成**；
 - 结构整理只预览/合并当前关卡之后的近似概念，历史课程不自动重建；
+- 新生成链路会过滤课程管理类概念/题目；旧版本已落库的课程管理类讲义/卡片不会自动改写，演示前建议删旧主题重建；
 - 逐知识点任务会记录讲解/例题/练习/视频任务；视频走检索候选，例题/练习仍以证据 + 模型生成为主；
 - 问答使用 BM25 + 轻量 rerank，尚未接入 FTS5 或外部向量库；
 - 当前是本地单用户应用，尚未实现登录、多租户、生产级限流和审计；

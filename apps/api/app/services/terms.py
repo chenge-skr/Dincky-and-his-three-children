@@ -187,7 +187,9 @@ def _clean_terms(items) -> list[dict]:
 def _fallback_terms(
     source: str, concepts: list[Concept], pack: dict
 ) -> tuple[list[dict], str]:
-    if source != "uploads" and pack.get("terms"):
+    # 预置课包的术语是人工校订的双语基线；即使用户上传了补充资料，
+    # 没有模型时也不应该退化成只有中文名、没有英文的空术语表。
+    if pack.get("terms"):
         return (
             [
                 {

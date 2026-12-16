@@ -661,6 +661,8 @@ def _is_generic_concept_name(
     value = (name or "").strip()
     if not value or value.lower() in _GENERIC_CONCEPT_NAMES:
         return True
+    if generation.is_admin_concept_name(value):
+        return True
     if re.fullmatch(r"第\s*\d+\s*[章节]", value):
         return True
     if _CODE_CONCEPT.match(value) or _EXAMPLE_CONCEPT.match(value):

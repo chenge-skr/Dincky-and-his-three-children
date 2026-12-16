@@ -576,6 +576,29 @@ def test_terms_fallback_to_preset_materials(client):
     assert result["terms"]
 
 
+def test_terms_fallback_keeps_bilingual_preset_after_upload(client):
+    """离线时给预置课传补充资料，不把双语术语退化成只有中文的知识点名。"""
+    sample = Path(__file__).resolve().parents[3] / "fixtures" / "uploads" / "sample-syllabus.pdf"
+    if not sample.exists():
+        pytest.skip("缺少示例 PDF")
+    cid = client.post(
+        "/courses",
+        json={"subject": "概率论", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
+    ).json()["id"]
+    with open(sample, "rb") as fh:
+        upload = client.post(
+            f"/courses/{cid}/resources/upload",
+            files={"file": ("sample-syllabus.pdf", fh, "application/pdf")},
+        )
+    assert upload.status_code == 200, upload.text
+    result = client.get(f"/courses/{cid}/terms").json()
+    assert result["terms"]
+    assert any(
+        term["zh"] == "条件概率" and "conditional" in term["en"]
+        for term in result["terms"]
+    )
+
+
 def test_formal_derivation_subject_flag(client):
     assembly = client.post(
         "/courses",
@@ -598,6 +621,7 @@ def test_formal_derivation_subject_flag(client):
 
 def test_admin_questions_are_filtered():
     from app.services.generation import is_admin_question
+    from app.services.uploads import _is_generic_concept_name
 
     assert is_admin_question(
         {"stem": "根据课程信息，下列哪一项是主讲人？", "options": []}
@@ -614,6 +638,9 @@ def test_admin_questions_are_filtered():
             "options": [{"text": "从可执行程序出发分析结构和行为"}],
         }
     )
+    assert _is_generic_concept_name("主讲人介绍")
+    assert _is_generic_concept_name("课程名称：概率论")
+    assert not _is_generic_concept_name("条件概率")
 
 
 def test_llm_question_keeps_generated_remedy():
