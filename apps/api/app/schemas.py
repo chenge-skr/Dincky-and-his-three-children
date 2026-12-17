@@ -10,6 +10,7 @@ class CourseCreate(BaseModel):
     subject: str = Field(default="概率论", max_length=64)
     goal_type: str = Field(default="期末备考", max_length=32)
     mode: str = Field(default="steady", pattern="^(fast|steady|deep)$")
+    learning_mode: str = Field(default="source", pattern="^(source|assist)$")
     deadline_days: int = Field(default=7, ge=1, le=60)
     daily_minutes: int = Field(default=30, ge=5, le=240)
     async_build: bool = False
@@ -22,16 +23,27 @@ class CourseOut(BaseModel):
     subject: str
     goal_type: str
     mode: str
+    learning_mode: str = "source"
     deadline_days: int
     daily_minutes: int
     pack_id: str
     status: str
     created_at: datetime
-    content_version: int = 1
-    content_frozen_at: datetime | None = None
-    supports_derivation: bool = False
 
     model_config = {"from_attributes": True}
+
+
+class LearningModeIn(BaseModel):
+    learning_mode: str = Field(pattern="^(source|assist)$")
+
+
+class ProvenanceOut(BaseModel):
+    course_id: int
+    learning_mode: str
+    content: dict[str, int]
+    questions: dict[str, int]
+    evidence_count: int
+    resource_count: int
 
 
 class DeleteCourseOut(BaseModel):
@@ -122,6 +134,7 @@ class EventOut(BaseModel):
     correct: bool | None = None
     correct_option_id: str | None = None
     error_cause: str | None = None
+    error_cause_label: str | None = None
     remedy: dict | None = None
     inserted: list[CardOut] = []
     next_card: CardOut | None = None
@@ -131,6 +144,8 @@ class EventOut(BaseModel):
     descent: dict | None = None
     today: dict | None = None
     ability: dict | None = None
+    knowledge: dict | None = None
+    retest: dict | None = None
     prerequisite: dict | None = None
     deduplicated: bool = False
 
@@ -141,12 +156,16 @@ class StageItem(BaseModel):
     concept_code: str
     concept_name: str
     est_minutes: int
-    status: str  # done / current / locked
+    status: str  # done / current / open
     total_cards: int
     done_cards: int
     accuracy: float | None = None
     needs_retest: bool = False
     qa_focus: bool = False
+    mastery_probability: float | None = None
+    mastery_confidence: float | None = None
+    mastery_evidence: int = 0
+    mastery_label: str | None = None
 
 
 class StagesOut(BaseModel):
@@ -163,6 +182,10 @@ class StageSummaryOut(BaseModel):
     evidence_count: int
     dimensions: dict
     next_stage_id: int | None = None
+    mastery_probability: float | None = None
+    mastery_confidence: float | None = None
+    mastery_evidence: int = 0
+    mastery_label: str | None = None
 
 
 class NextStageOut(BaseModel):
@@ -172,6 +195,10 @@ class NextStageOut(BaseModel):
     reason: str
     info: float = 0.0
     reordered: bool = False
+    mastery_probability: float | None = None
+    mastery_confidence: float | None = None
+    mastery_evidence: int = 0
+    recent_errors: int = 0
 
 
 class CueOut(BaseModel):
@@ -210,6 +237,7 @@ class AskVideoIn(BaseModel):
     t_ms: int = Field(ge=0)
     question: str = Field(min_length=1, max_length=200)
     bbox: list[float] | None = None
+    explain: bool = False
 
 
 class Citation(BaseModel):
@@ -249,6 +277,11 @@ class ResourceOut(BaseModel):
 class ResourcesOut(BaseModel):
     course_id: int
     resources: list[ResourceOut]
+
+
+class TextMaterialIn(BaseModel):
+    title: str = Field(default="文字资料", max_length=80)
+    text: str = Field(min_length=1, max_length=200_000)
 
 
 class UploadOut(BaseModel):
@@ -351,28 +384,21 @@ class AgentGraphOut(BaseModel):
     tasks: list[AgentTaskOut]
 
 
-class SwapOut(BaseModel):
-    course_id: int
-    concept_code: str
-    status: str  # swapped / no_alternative
-    title: str | None = None
+class ReportDayOut(BaseModel):
+    day: str
+    attempts: int = 0
+    correct: int = 0
+    accuracy: float | None = None
+    minutes: int = 0
+    cards: int = 0
 
 
-class DraftQuestionOut(BaseModel):
-    id: int
-    concept_code: str
-    concept_name: str
-    stem: str
-    dimension: str
-    review_status: str
-    version: int
-
-
-class DraftsOut(BaseModel):
-    course_id: int
-    content_version: int
-    frozen_at: datetime | None = None
-    drafts: list[DraftQuestionOut]
+class ReportConceptOut(BaseModel):
+    code: str
+    name: str
+    accuracy: float | None = None
+    samples: int = 0
+    bkt: dict = Field(default_factory=dict)
 
 
 class ReportOut(BaseModel):
@@ -397,6 +423,21 @@ class ReportOut(BaseModel):
     error_causes: list[dict]
     study_minutes: int
     study_cards: int
+    attempt_accuracy: float | None = None
+    independent_accuracy: float | None = None
+    first_attempt_accuracy: float | None = None
+    attempted_questions: int = 0
+    question_coverage: float | None = None
+    mastered_questions: int = 0
+    wrong_questions: int = 0
+    average_attempts_per_question: float | None = None
+    helped_attempt_count: int = 0
+    active_days: int = 0
+    streak_days: int = 0
+    last_study_day: str | None = None
+    average_minutes_per_active_day: float | None = None
+    daily: list[ReportDayOut] = []
+    concepts: list[ReportConceptOut] = []
 
 
 class ReviewQuestionOut(BaseModel):
@@ -435,95 +476,6 @@ class TodayOut(BaseModel):
     plan: list[PlanItem] = []
 
 
-class DebateIn(BaseModel):
-    question_id: int | None = None
-
-
-class DebateOut(BaseModel):
-    id: int
-    question_id: int
-    question: str
-    answer: str
-    rounds: list
-    verdict: dict
-    created_at: datetime
-
-    model_config = {"from_attributes": True}
-
-
-class QuestionBrief(BaseModel):
-    id: int
-    concept_code: str
-    concept_name: str
-    stem: str
-    has_derivation: bool = False
-
-
-class QuestionsOut(BaseModel):
-    course_id: int
-    questions: list[QuestionBrief]
-
-
-class DerivationIn(BaseModel):
-    question_id: int
-    steps: list[str] = Field(default_factory=list)
-
-
-class DerivationStepOut(BaseModel):
-    index: int
-    text: str
-    ok: bool
-    status: str
-    detail: str = ""
-
-
-class CounterfactualOut(BaseModel):
-    available: bool
-    fixed_step: str | None = None
-    remaining_bad: list[int] = []
-    still_ok: bool = False
-
-
-class DerivationOut(BaseModel):
-    question_id: int
-    supported: bool = True
-    steps: list[DerivationStepOut] = []
-    first_bad_index: int | None = None
-    verdict: str | None = None
-    counterfactual: CounterfactualOut | None = None
-    detail: str | None = None
-
-
-class ItemOut(BaseModel):
-    question_id: int
-    stem: str
-    concept_code: str
-    a: float
-    b: float
-    prior_b: float
-    attempts: int
-    correct_count: int
-    accuracy: float | None = None
-    needs_rework: bool
-    info: float
-
-
-class Recommendation(BaseModel):
-    stage_id: int | None = None
-    concept_code: str | None = None
-    concept_name: str | None = None
-    info: float | None = None
-    reason: str | None = None
-
-
-class CalibrationOut(BaseModel):
-    course_id: int
-    theta: float
-    rework_count: int
-    items: list[ItemOut]
-    recommendation: Recommendation | None = None
-
-
 class EvidenceOut(BaseModel):
     id: int
     concept_code: str
@@ -550,6 +502,7 @@ class QuestionIn(BaseModel):
     question: str = Field(min_length=1, max_length=300)
     card_id: int | None = Field(default=None, gt=0)
     help_level: int | None = Field(default=None, ge=1, le=3)
+    explain: bool = False
 
 
 class QaCitation(BaseModel):
@@ -573,6 +526,7 @@ class QaOut(BaseModel):
     concept_code: str | None = None
     card_id: int | None = None
     help_level: int = 0
+    explain: bool = False
 
 
 class MessageOut(BaseModel):
@@ -601,20 +555,6 @@ class PacksOut(BaseModel):
     packs: list[PackOut]
 
 
-class TermOut(BaseModel):
-    zh: str
-    en: str
-    note: str = ""
-
-
-class TermsOut(BaseModel):
-    course_id: int
-    terms: list[TermOut]
-    source: str = ""
-    generated_by: str = ""
-    cached: bool = False
-
-
 class ShareStage(BaseModel):
     stage_id: int
     concept_name: str
@@ -638,7 +578,6 @@ class ShareOut(BaseModel):
     budget_note: str
     stages: list[ShareStage]
     mastery: dict
-    coverage: list[dict]
     evidences: list[ShareEvidence]
 
 
@@ -659,22 +598,8 @@ class HandoffStateOut(BaseModel):
     cursor: int
 
 
-class CoverageRow(BaseModel):
-    code: str
-    name: str
-    status: str
-    materials: list[str]
-    gap_reason: str | None = None
-    gap_signals: int = 0
-
-
-class CoverageOut(BaseModel):
-    course_id: int
-    rows: list[CoverageRow]
-    gap_count: int
-
-
 class MasteryOut(BaseModel):
     course_id: int
     dimensions: dict[str, dict]
     updated_at: datetime | None = None
+    knowledge: dict[str, dict] = Field(default_factory=dict)

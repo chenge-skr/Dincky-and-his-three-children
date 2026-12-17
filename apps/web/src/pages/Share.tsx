@@ -46,20 +46,6 @@ export default function Share() {
       </section>
 
       <section className="mt-3 rounded-2xl border border-slate-200 bg-white p-4">
-        <h2 className="text-sm font-medium text-slate-700">覆盖情况</h2>
-        <div className="mt-2 space-y-1.5">
-          {d.coverage.map((row) => (
-            <div key={row.code} className="flex items-center justify-between text-xs">
-              <span className="text-slate-700">{row.name}</span>
-              <span className={row.status === "ready" ? "text-emerald-600" : "text-amber-600"}>
-                {row.status === "ready" ? "已备好" : "缺资料"}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="mt-3 rounded-2xl border border-slate-200 bg-white p-4">
         <h2 className="text-sm font-medium text-slate-700">依据（讲义原文）</h2>
         <div className="mt-2 space-y-2">
           {d.evidences.map((ev, i) => (

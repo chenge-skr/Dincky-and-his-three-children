@@ -89,7 +89,7 @@ def read_share(token: str, db: Session = Depends(get_db)):
         elif stage.id == current_stage:
             status = "current"
         else:
-            status = "locked"
+            status = "open"
         stages.append(
             ShareStage(
                 stage_id=stage.id,
@@ -99,18 +99,6 @@ def read_share(token: str, db: Session = Depends(get_db)):
                 total_cards=len(stage_cards),
                 accuracy=concept_accuracy(db, course.id, concept.code) if concept else None,
             )
-        )
-
-    coverage = []
-    for c in concepts:
-        evs = db.query(Evidence).filter_by(course_id=course.id, concept_code=c.code).all()
-        coverage.append(
-            {
-                "code": c.code,
-                "name": c.name,
-                "status": "ready" if evs else "gap",
-                "materials": sorted({f"第 {e.page} 页" for e in evs if e.page}),
-            }
         )
 
     evidences = [
@@ -131,7 +119,6 @@ def read_share(token: str, db: Session = Depends(get_db)):
         budget_note=plan["budget_note"],
         stages=stages,
         mastery=mastery_for(db, course.id, course_dimensions(db, course)),
-        coverage=coverage,
         evidences=evidences,
     )
 

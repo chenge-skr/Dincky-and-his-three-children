@@ -87,8 +87,6 @@ def ensure_all_course_contexts(db) -> None:
     for course in db.query(Course).all():
         ensure_goal(db, course)
         ensure_conversation(db, course)
-        if course.pack_id and course.pack_id != "custom" and course.content_frozen_at is None:
-            course.content_frozen_at = utcnow()
     db.commit()
 
 
@@ -124,6 +122,7 @@ def create_course_from_pack(
     deadline_days: int,
     daily_minutes: int,
     goal_type: str | None = None,
+    learning_mode: str = "source",
 ) -> Course:
     pack = load_pack(pack_id)
     t0 = time.perf_counter()
@@ -131,12 +130,12 @@ def create_course_from_pack(
         subject=pack["subject"],
         goal_type=(goal_type or "").strip() or pack["goal_type"],
         mode=mode,
+        learning_mode=learning_mode,
         deadline_days=deadline_days,
         daily_minutes=daily_minutes,
         pack_id=pack_id,
         status="ready",
         content_version=1,
-        content_frozen_at=utcnow(),
     )
     db.add(course)
     db.flush()
@@ -282,7 +281,6 @@ def create_course_from_pack(
                     dimension=q["dimension"],
                     difficulty_prior=float(q.get("difficulty_prior", 2)),
                     hints={str(k): v for k, v in q.get("hints", {}).items()},
-                    derivation=q.get("derivation", {}),
                 )
             )
         for q in questions[:per_concept]:
@@ -357,12 +355,21 @@ def create_course_from_pack(
     return course
 
 
-def create_empty_course(db, subject: str, goal_type: str, mode: str, days: int, minutes: int) -> Course:
+def create_empty_course(
+    db,
+    subject: str,
+    goal_type: str,
+    mode: str,
+    days: int,
+    minutes: int,
+    learning_mode: str = "source",
+) -> Course:
     """自定义主题：资料还没解析，先建一个空课程，等上传后补内容。"""
     course = Course(
         subject=subject,
         goal_type=goal_type,
         mode=mode,
+        learning_mode=learning_mode,
         deadline_days=days,
         daily_minutes=minutes,
         pack_id="custom",

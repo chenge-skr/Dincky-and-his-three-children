@@ -95,6 +95,29 @@ def test_pptx_without_ocr_does_not_fabricate_blocks(workdir, monkeypatch):
     assert meta["image_ocr_blocks"] == 0
 
 
+def test_pptx_without_title_placeholder_infers_title(workdir):
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    title = slide.shapes.add_textbox(Inches(1), Inches(0.5), Inches(6), Inches(0.6))
+    title.text_frame.text = "条件概率"
+    body = slide.shapes.add_textbox(Inches(1), Inches(1.4), Inches(6), Inches(2))
+    body.text_frame.text = "条件概率是条件样本空间中的概率。"
+    path = workdir / "textbox-title.pptx"
+    prs.save(path)
+
+    blocks, _meta, _parser = uploads.parse_pptx(path)
+    titles = [block["text"] for block in blocks if block.get("role") == "title"]
+    assert "条件概率" in titles
+    assert all(
+        block["text"] == "条件概率"
+        for block in blocks
+        if block.get("role") == "title"
+    )
+
+
 def test_pptx_multiline_text_upload_succeeds(client):
     course = client.post(
         "/courses",

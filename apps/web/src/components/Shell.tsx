@@ -14,23 +14,18 @@ const COURSE_QUERY_KEYS = new Set([
   "goal",
   "plan",
   "stages",
-  "coverage",
   "mastery",
   "resources",
   "today",
-  "terms",
   "diffs",
   "messages",
-  "questions",
   "evidence",
   "summary",
   "build",
   "traces",
   "current",
-  "calibration",
   "reviews",
   "report",
-  "drafts",
 ]);
 
 export default function Shell() {
@@ -88,15 +83,8 @@ export default function Shell() {
   const functions = cid
     ? [
         { label: "学习总览", to: `/courses/${cid}` },
-        { label: "课内问答", to: `/courses/${cid}/chat` },
         { label: "复习队列", to: `/courses/${cid}/reviews` },
         { label: "学习报告", to: `/courses/${cid}/report` },
-        { label: "课程质检", to: `/courses/${cid}/qc` },
-        ...(active?.supports_derivation
-          ? [{ label: "推导批改", to: `/courses/${cid}/derive` }]
-          : []),
-        { label: "题库校准", to: `/courses/${cid}/calibration` },
-        { label: "双语术语", to: `/courses/${cid}/terms` },
       ]
     : [];
 
@@ -129,7 +117,7 @@ export default function Shell() {
             {courses.data?.map((c) => (
               <div key={c.id} className="flex items-center gap-0.5">
                 <button
-                  onClick={() => go(`/courses/${c.id}/chat`)}
+                  onClick={() => go(`/courses/${c.id}`)}
                   className={`flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] ${
                     cid === c.id ? "bg-slate-100 text-slate-900" : "text-slate-600 hover:bg-slate-50"
                   }`}

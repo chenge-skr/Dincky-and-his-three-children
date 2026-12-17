@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 from ..core.config import DATA_DIR
 from ..core.db import get_db
 from ..models.entities import Course, Evidence, Resource
-from ..schemas import ResourceOut, ResourcesOut, UploadOut
+from ..schemas import ResourceOut, ResourcesOut, TextMaterialIn, UploadOut
 from ..services.resources import resource_available
-from ..services.uploads import ALLOWED_EXTS, ingest_file
+from ..services.uploads import ALLOWED_EXTS, ingest_file, ingest_text
 from ..services import jobs, video_jobs
 from ..services import uploads as upload_service
 
@@ -62,6 +62,47 @@ def _evidence_count(db: Session, resource_id: int) -> int:
     return int(
         db.query(func.count(Evidence.id)).filter_by(resource_id=resource_id).scalar() or 0
     )
+
+
+def _upload_response(db: Session, result: dict) -> UploadOut:
+    resource = db.get(Resource, result["resource_id"])
+    return UploadOut(
+        resource=ResourceOut(
+            id=resource.id,
+            kind=resource.kind,
+            title=resource.title,
+            evidences=result["evidences"],
+            note=(resource.meta or {}).get("note") or None,
+            parser=(resource.meta or {}).get("parser") or None,
+            license=resource.license,
+            load_status=resource.load_status,
+            available=resource_available(resource),
+            authority=(resource.meta or {}).get("authority") or None,
+        ),
+        evidences=result["evidences"],
+        matched=result["matched"],
+        unmatched=result["unmatched"],
+        concepts_created=result.get("concepts_created", 0),
+        incremental=bool(result.get("incremental", False)),
+        deduplicated=bool(result.get("deduplicated", False)),
+        warning=result.get("warning"),
+    )
+
+
+@router.post("/courses/{course_id}/resources/text", response_model=UploadOut)
+async def upload_text(
+    course_id: int, body: TextMaterialIn, db: Session = Depends(get_db)
+):
+    """直接输入文字资料：不经过文件上传，但同样生成可引用的证据与知识点。"""
+    if not db.get(Course, course_id):
+        raise HTTPException(404, "课程不存在")
+    try:
+        result = await run_in_threadpool(
+            ingest_text, db, course_id, body.title, body.text
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return _upload_response(db, result)
 
 
 @router.post("/courses/{course_id}/resources/upload", response_model=UploadOut)

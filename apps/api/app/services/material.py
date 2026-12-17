@@ -20,7 +20,8 @@ def normalize_title(raw: str) -> str:
     """去掉标题编号与“续/上/下/Part N”等后缀，便于跨页合并。"""
     text = re.sub(r"\s+", " ", raw or "").strip()
     text = re.sub(
-        r"^(?:第\s*[一二三四五六七八九十百0-9]+\s*[章节讲]|chapter\s*\d+|lecture\s*\d+|part\s*\d+|"
+        r"^(?:第\s*[一二三四五六七八九十百0-9]+\s*[章节讲部分]|chapter\s*\d+|lecture\s*\d+|part\s*\d+|"
+        r"[一二三四五六七八九十]+\s*[、.．)]\s*|[（(][一二三四五六七八九十0-9]+[）)]\s*|"
         r"\d+(?:\.\d+)+\s*|\d+\s*[、.．)]\s*)\s*",
         "",
         text,
@@ -193,7 +194,10 @@ def create_structure(
         for block in blocks:
             if block.get("page") in c["slides"] and block["text"] not in texts:
                 texts.append(block["text"])
-        lecture = "\n".join(texts)[:700] or "（这一节的内容见原资料）"
+        from .generation import strip_admin_lines
+
+        cleaned = "\n".join(strip_admin_lines(text) for text in texts).strip()
+        lecture = cleaned[:700] or "（这一节的内容见原资料）"
 
         cards = [
             ("goal", f"学完这一节，能说清「{c['name']}」的要点。"),

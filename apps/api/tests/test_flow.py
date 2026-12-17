@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app.core.db import Base, SessionLocal, engine
 from app.main import app
-from app.models.entities import AgentTask, Question
+from app.models.entities import Ability, AgentTask, ItemParam, Question
 
 
 @pytest.fixture(scope="module")
@@ -155,67 +155,11 @@ def test_duplicate_debate_rejected():
     assert verdict["decision"] == "reject"
 
 
-def test_derivation_check(client):
-    cid = client.post(
-        "/courses", json={"mode": "steady", "deadline_days": 7, "daily_minutes": 30}
-    ).json()["id"]
-    questions = client.get(f"/courses/{cid}/questions").json()["questions"]
-    q = next(
-        x for x in questions if x["has_derivation"] and "P(A)=0.40" in x["stem"]
-    )
-
-    good = client.post(
-        f"/courses/{cid}/derivations",
-        json={
-            "question_id": q["id"],
-            "steps": [
-                "P(A∩B)=P(A)*P(B|A)",
-                "P(A∩B)=0.40*0.30",
-                "P(A∩B)=0.12",
-            ],
-        },
-    ).json()
-    assert good["verdict"] == "pass"
-    assert good["first_bad_index"] is None
-
-    # 第一步写错：用条件概率代替乘法公式，后面步骤都对
-    bad = client.post(
-        f"/courses/{cid}/derivations",
-        json={
-            "question_id": q["id"],
-            "steps": [
-                "P(A∩B)=P(B|A)",
-                "P(A∩B)=0.40*0.30",
-                "P(A∩B)=0.12",
-            ],
-        },
-    ).json()
-    assert bad["verdict"] == "repair"
-    assert bad["first_bad_index"] == 0
-    assert bad["counterfactual"]["available"] is True
-    assert bad["counterfactual"]["still_ok"] is True
-    assert "P(A)*P(B|A)" in bad["counterfactual"]["fixed_step"]
-
-    # 不是等式 / 用了未给出的量
-    nope = client.post(
-        f"/courses/{cid}/derivations",
-        json={"question_id": q["id"], "steps": ["P(A∩B) 等于 0.12"]},
-    ).json()
-    assert nope["steps"][0]["status"] == "not_equation"
-    unknown = client.post(
-        f"/courses/{cid}/derivations",
-        json={"question_id": q["id"], "steps": ["P(A∩B)=P(C)*P(D)"]},
-    ).json()
-    assert unknown["steps"][0]["status"] == "unknown_symbol"
-
-
 def test_calibration_elo_and_rework(client):
     cid = client.post(
         "/courses", json={"mode": "steady", "deadline_days": 7, "daily_minutes": 30}
     ).json()["id"]
-    before = client.get(f"/courses/{cid}/calibration").json()
-    theta0 = before["theta"]
-    assert before["recommendation"] is not None
+    theta0 = 50.0
 
     cur = _next_question(client, cid)
     payload = cur["card"]["payload"]
@@ -234,12 +178,16 @@ def test_calibration_elo_and_rework(client):
             f"/courses/{cid}/events",
             json={"type": "answer", "question_id": payload["question_id"], "selected": right},
         )
-    after = client.get(f"/courses/{cid}/calibration").json()
-    assert after["theta"] > theta0
-    item = next(i for i in after["items"] if i["question_id"] == payload["question_id"])
-    assert item["attempts"] == 4
-    assert item["needs_rework"] is True
-    assert after["rework_count"] >= 1
+    with SessionLocal() as db:
+        ability = db.get(Ability, cid)
+        item = (
+            db.query(ItemParam)
+            .filter_by(course_id=cid, question_id=payload["question_id"])
+            .one()
+        )
+        assert ability.theta > theta0
+        assert item.attempts == 4
+        assert item.needs_rework is True
 
 
 def test_evidence_region(client):
@@ -275,10 +223,6 @@ def test_qa_cite_or_decline(client):
     assert declined["declined"] is True
     assert declined["concept_code"] == "independence"
 
-    coverage = client.get(f"/courses/{cid}/coverage").json()
-    row = next(r for r in coverage["rows"] if r["code"] == "independence")
-    assert row["gap_signals"] >= 1
-
     history = client.get(f"/courses/{cid}/messages").json()["messages"]
     assert len(history) >= 4
 
@@ -288,6 +232,247 @@ def test_qa_cite_or_decline(client):
     ).json()
     assert answered_again["declined"] is False
     assert answered_again["citations"]
+
+
+def test_offline_source_mode_generates_rule_questions(client):
+    from io import BytesIO
+
+    from pptx import Presentation
+
+    cid = client.post(
+        "/courses",
+        json={
+            "subject": "线性代数",
+            "force_custom": True,
+            "mode": "steady",
+            "deadline_days": 7,
+            "daily_minutes": 30,
+        },
+    ).json()["id"]
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[1])
+    slide.shapes.title.text = "矩阵与行列式"
+    slide.placeholders[1].text = "矩阵是一个数表；行列式是对应方阵的一个数。"
+    buffer = BytesIO()
+    prs.save(buffer)
+    response = client.post(
+        f"/courses/{cid}/resources/upload",
+        files={
+            "file": (
+                "linear.pptx",
+                buffer.getvalue(),
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            )
+        },
+    )
+    assert response.status_code == 200, response.text
+    from app.models.entities import Card, Question
+
+    with SessionLocal() as db:
+        question = db.query(Question).filter_by(course_id=cid).first()
+        assert question is not None and question.citations
+        card = db.query(Card).filter_by(course_id=cid, type="question").first()
+        assert card is not None
+        assert card.payload.get("authored_by") == "rules"
+    provenance = client.get(f"/courses/{cid}/provenance").json()
+    assert provenance["learning_mode"] == "source"
+    assert provenance["questions"].get("rules", 0) >= 1
+
+    # 离线规则题必须能真正作答并进入确定性判分。
+    question_card = None
+    for _ in range(6):
+        current = client.get(f"/courses/{cid}/current").json()
+        if current["card"] and current["card"]["type"] == "question":
+            question_card = current["card"]
+            break
+        client.post(f"/courses/{cid}/events", json={"type": "skip"})
+    assert question_card is not None
+    with SessionLocal() as db:
+        question = db.get(Question, question_card["payload"]["question_id"])
+        answer_key = question.answer_key
+    result = client.post(
+        f"/courses/{cid}/events",
+        json={
+            "type": "answer",
+            "question_id": question_card["payload"]["question_id"],
+            "selected": answer_key,
+        },
+    ).json()
+    assert result["correct"] is True
+
+
+def test_qa_defaults_to_local_extraction_even_when_llm_is_ready(client, monkeypatch):
+    from app.services import llm
+
+    monkeypatch.setattr(llm, "enabled", lambda: True)
+
+    def fail(*args, **kwargs):
+        raise AssertionError("默认问答不应调用 LLM")
+
+    monkeypatch.setattr(llm, "chat_json", fail)
+    cid = client.post(
+        "/courses", json={"mode": "steady", "deadline_days": 7, "daily_minutes": 30}
+    ).json()["id"]
+    result = client.post(
+        f"/courses/{cid}/messages", json={"question": "条件概率的定义是什么？"}
+    ).json()
+    assert result["declined"] is False
+    assert result["mode"] == "preset"
+    assert result["citations"]
+    assert "条件概率" in result["answer"]
+    assert result["explain"] is False
+    from app.services import qa
+
+    with SessionLocal() as db:
+        # 两个字的短查询也必须能检索，不能因为二元组只有一个就全部丢掉。
+        assert qa.retrieve(db, cid, "概率")
+
+
+def test_learning_mode_can_switch_to_assist(client):
+    cid = client.post(
+        "/courses", json={"mode": "steady", "deadline_days": 7, "daily_minutes": 30}
+    ).json()["id"]
+    response = client.patch(
+        f"/courses/{cid}/learning-mode", json={"learning_mode": "assist"}
+    )
+    assert response.status_code == 200
+    assert response.json()["learning_mode"] == "assist"
+    assert client.get(f"/courses/{cid}").json()["learning_mode"] == "assist"
+
+
+def test_current_card_can_go_back(client):
+    cid = client.post(
+        "/courses", json={"mode": "steady", "deadline_days": 7, "daily_minutes": 30}
+    ).json()["id"]
+    first = client.get(f"/courses/{cid}/current").json()
+    assert first["card"] is not None
+    assert first["progress"].get("can_back") is False
+    client.post(f"/courses/{cid}/events", json={"type": "skip"})
+    second = client.get(f"/courses/{cid}/current").json()
+    assert second["card"] is not None
+    assert second["card"]["id"] != first["card"]["id"]
+    assert second["progress"].get("can_back") is True
+    back = client.post(f"/courses/{cid}/back").json()
+    assert back["card"]["id"] == first["card"]["id"]
+    assert back["progress"].get("can_back") is False
+
+
+def test_local_qa_answers_directly_instead_of_listing_sources():
+    from app.services.qa import _compose_local_answer
+
+    citations = [
+        {
+            "text": (
+                "数据传送是计算机中最基本、最重要的一种操作\n"
+                "传送指令也是最常使用的一类指令\n"
+                "传送指令把数据从一个位置传送到另一个位置\n"
+                "除标志寄存器传送指令外，均不影响标志位"
+            )
+        },
+        {"text": "例如源操作数是字节，而目的操作数是字。"},
+    ]
+    answer = _compose_local_answer("什么是传送指令？", citations, "8086指令系统", "", False)
+    assert "传送指令把数据从一个位置传送到另一个位置" in answer
+    assert not answer.startswith("依据当前资料")
+    example = _compose_local_answer("能换个简单例子吗？", citations, "8086指令系统", "", False)
+    assert "例如源操作数是字节" in example
+    concept = _compose_local_answer("这里的知识点是什么？", citations, "8086指令系统", "", False)
+    assert "8086指令系统" in concept
+    comparison = _compose_local_answer(
+        "传送指令和运算指令的区别",
+        citations + [{"text": "算术运算指令实现二进制数据的四则运算。"}],
+        "8086指令系统",
+        "",
+        False,
+    )
+    assert "传送指令：" in comparison and "运算指令：" in comparison
+
+
+def test_local_embedding_vector_is_deterministic():
+    import numpy as np
+
+    from app.services import embeddings
+
+    first = embeddings.embed_text("传送指令把数据从源传送到目的")
+    second = embeddings.embed_text("传送指令把数据从源传送到目的")
+    assert first.shape == (embeddings.DIMENSION,)
+    assert np.allclose(first, second)
+    assert abs(float(np.linalg.norm(first)) - 1.0) < 1e-5
+    related = embeddings.similarities("传送指令", ["传送指令把数据搬走", "条件概率公式"])[0]
+    unrelated = embeddings.similarities("传送指令", ["传送指令把数据搬走", "条件概率公式"])[1]
+    assert related > unrelated
+
+
+def test_vector_rerank_can_reorder_bm25_candidates():
+    from app.models.entities import Evidence
+    from app.services import qa
+
+    rows = [Evidence(id=101, text="word A"), Evidence(id=102, text="word B")]
+    ranked = qa._rerank_candidates(
+        [
+            (4.0, 0.1, 101, rows[0]),
+            (2.0, 1.0, 102, rows[1]),
+        ],
+        limit=2,
+    )
+    assert [row.id for row in ranked] == [102, 101]
+
+
+def test_vector_recall_rescues_candidate_absent_from_lexical_overlap(client, monkeypatch):
+    from app.core.db import SessionLocal
+    from app.models.entities import Evidence
+    from app.services import qa
+
+    cid = client.post(
+        "/courses", json={"mode": "steady", "deadline_days": 7, "daily_minutes": 30}
+    ).json()["id"]
+    with SessionLocal() as db:
+        target = db.query(Evidence).filter_by(course_id=cid).first()
+        assert target is not None
+        target_id = target.id
+
+    def fake_vector_scores(_question, docs):
+        return [1.0 if row.id == target_id else 0.0 for row, _ in docs]
+
+    monkeypatch.setattr(qa, "_vector_scores", fake_vector_scores)
+    with SessionLocal() as db:
+        found = qa.retrieve(db, cid, "火星天气如何", limit=2)
+    assert found and found[0].id == target_id
+
+
+def test_bkt_tracks_independent_answers_and_report(client):
+    from app.services import knowledge_tracing
+
+    p = knowledge_tracing.bkt_update(knowledge_tracing.PRIOR, True)
+    assert p > 0.5
+    p = knowledge_tracing.bkt_update(p, True)
+    assert p > 0.8
+    assert knowledge_tracing.mastery_label(p, 2) == "已掌握"
+
+    cid = client.post(
+        "/courses", json={"mode": "steady", "deadline_days": 7, "daily_minutes": 30}
+    ).json()["id"]
+    cur = _next_question(client, cid)
+    payload = cur["card"]["payload"]
+    right, _ = _answer_options(payload["question_id"])
+    answered = client.post(
+        f"/courses/{cid}/events",
+        json={
+            "type": "answer",
+            "question_id": payload["question_id"],
+            "selected": right,
+            "help_level": 0,
+        },
+    ).json()
+    assert answered["knowledge"]["tested"] is True
+    assert answered["knowledge"]["evidence_count"] == 1
+    assert 0.45 <= answered["knowledge"]["probability"] <= 0.65
+    mastery = client.get(f"/courses/{cid}/mastery").json()
+    assert mastery["knowledge"][payload["concept_code"]]["tested"] is True
+    report = client.get(f"/courses/{cid}/report").json()
+    concept = next(item for item in report["concepts"] if item["code"] == payload["concept_code"])
+    assert concept["bkt"]["tested"] is True
+    assert concept["bkt"]["evidence_count"] == 1
 
 
 def test_second_course_share_handoff(client):
@@ -338,22 +523,6 @@ def test_second_course_share_handoff(client):
     assert state["course_id"] == prob["id"]
     assert state["stage_id"] is not None
     assert client.get("/handoff/not-a-token").status_code == 404
-
-
-def test_terms_lists(client):
-    prob = client.post(
-        "/courses", json={"mode": "steady", "deadline_days": 7, "daily_minutes": 30}
-    ).json()
-    terms = client.get(f"/courses/{prob['id']}/terms").json()["terms"]
-    assert len(terms) >= 5
-    assert any(t["zh"] == "条件概率" and "conditional" in t["en"] for t in terms)
-
-    asm = client.post(
-        "/courses",
-        json={"pack_id": "assembly-v1", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
-    ).json()
-    asm_terms = client.get(f"/courses/{asm['id']}/terms").json()["terms"]
-    assert any(t["zh"] == "寻址方式" for t in asm_terms)
 
 
 def test_list_courses(client):
@@ -469,7 +638,7 @@ def test_custom_course_pptx_builds_structure(client):
         if cur["card"]["type"] == "lecture":
             lecture_citations = cur["card"]["payload"].get("citations")
         client.post(f"/courses/{course['id']}/events", json={"type": "skip"})
-    assert kinds[:2] == ["goal", "lecture"]
+    assert kinds[0] == "lecture"
     assert lecture_citations and lecture_citations[0]["evidence_id"]
 
 
@@ -516,111 +685,12 @@ def test_force_custom_skips_same_name_preset_pack(client):
     assert all(r["kind"] != "preset" for r in resources)
 
 
-def test_terms_generate_from_uploaded_materials(client, monkeypatch):
-    from app.services import llm
-
-    cid = client.post(
-        "/courses",
-        json={"subject": "线性代数", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
-    ).json()["id"]
-    upload = client.post(
-        f"/courses/{cid}/resources/upload",
-        files={
-            "file": (
-                "linear.md",
-                "# 矩阵\n\n矩阵是一个按行列排列的数表。\n\n# 行列式\n\n行列式是对应方阵的一个数。\n".encode(
-                    "utf-8"
-                ),
-                "text/markdown",
-            )
-        },
-    )
-    assert upload.status_code == 200, upload.text
-
-    calls = {"n": 0}
-    monkeypatch.setattr(llm, "enabled", lambda: True)
-
-    def fake(system, user, timeout=40.0, max_tokens=None):
-        calls["n"] += 1
-        assert "术语" in system
-        assert "矩阵" in user
-        return {
-            "terms": [
-                {"zh": "矩阵", "en": "matrix", "note": "按行列排列的数表，是线性代数的基本对象。"},
-                {"zh": "行列式", "en": "determinant", "note": "对应方阵的一个数，用来判断可逆性等。"},
-            ]
-        }
-
-    monkeypatch.setattr(llm, "chat_json", fake)
-    first = client.get(f"/courses/{cid}/terms").json()
-    assert first["source"] == "uploads"
-    assert first["generated_by"] == "llm"
-    assert first["cached"] is False
-    assert {t["zh"] for t in first["terms"]} == {"矩阵", "行列式"}
-    assert first["terms"][0]["note"]
-
-    second = client.get(f"/courses/{cid}/terms").json()
-    assert second["cached"] is True
-    assert calls["n"] == 1
-
-
-def test_terms_fallback_to_preset_materials(client):
-    course = client.post(
-        "/courses",
-        json={"subject": "概率论", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
-    ).json()
-    assert course["pack_id"] == "probability-v1"
-    result = client.get(f"/courses/{course['id']}/terms").json()
-    assert result["source"] == "preset"
-    assert result["generated_by"] == "preset"
-    assert result["terms"]
-
-
-def test_terms_fallback_keeps_bilingual_preset_after_upload(client):
-    """离线时给预置课传补充资料，不把双语术语退化成只有中文的知识点名。"""
-    sample = Path(__file__).resolve().parents[3] / "fixtures" / "uploads" / "sample-syllabus.pdf"
-    if not sample.exists():
-        pytest.skip("缺少示例 PDF")
-    cid = client.post(
-        "/courses",
-        json={"subject": "概率论", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
-    ).json()["id"]
-    with open(sample, "rb") as fh:
-        upload = client.post(
-            f"/courses/{cid}/resources/upload",
-            files={"file": ("sample-syllabus.pdf", fh, "application/pdf")},
-        )
-    assert upload.status_code == 200, upload.text
-    result = client.get(f"/courses/{cid}/terms").json()
-    assert result["terms"]
-    assert any(
-        term["zh"] == "条件概率" and "conditional" in term["en"]
-        for term in result["terms"]
-    )
-
-
-def test_formal_derivation_subject_flag(client):
-    assembly = client.post(
-        "/courses",
-        json={"subject": "汇编语言", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
-    ).json()
-    assert assembly["supports_derivation"] is False
-
-    math = client.post(
-        "/courses",
-        json={"subject": "线性代数", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
-    ).json()
-    assert math["supports_derivation"] is True
-
-    probability = client.post(
-        "/courses",
-        json={"subject": "概率论", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
-    ).json()
-    assert probability["supports_derivation"] is True
-
-
 def test_admin_questions_are_filtered():
-    from app.services.generation import is_admin_question
+    from app.services.generation import (
+        clean_concept_name,
+        is_admin_question,
+        is_valid_concept_name,
+    )
     from app.services.uploads import _is_generic_concept_name
 
     assert is_admin_question(
@@ -632,15 +702,167 @@ def test_admin_questions_are_filtered():
     assert is_admin_question(
         {"stem": "学习本课程的教学目的之一是？", "options": []}
     )
+    assert is_admin_question(
+        {
+            "stem": "了解本课程的主题为“汇编语言与逆向技术基础”，并知道课程主讲人与课程联系渠道。",
+            "options": [],
+        }
+    )
+    assert is_admin_question(
+        {"stem": "本课程由哪个学院开设，联系渠道是什么？", "options": []}
+    )
+    assert is_admin_question(
+        {"stem": "本课程对作业、出勤和考核的要求是什么？", "options": []}
+    )
+    assert is_admin_question(
+        {"stem": "该课程的评分标准与毕业要求有哪些？", "options": []}
+    )
+    assert is_admin_question(
+        {"stem": "该课程在汇编程序源程序格式上的做法是？", "options": []}
+    )
     assert not is_admin_question(
         {
             "stem": "关于“软件逆向分析”这一概念，下列说法最符合定义的是？",
             "options": [{"text": "从可执行程序出发分析结构和行为"}],
         }
     )
+    assert not is_admin_question(
+        {
+            "stem": "设计汇编程序时，对栈对齐有哪些常见要求？",
+            "options": [{"text": "保持栈顶对齐"}],
+        }
+    )
     assert _is_generic_concept_name("主讲人介绍")
     assert _is_generic_concept_name("课程名称：概率论")
+    assert _is_generic_concept_name("概率论", subject="概率论")
     assert not _is_generic_concept_name("条件概率")
+    assert is_valid_concept_name("条件分支求绝对值", "汇编语言")
+    assert is_valid_concept_name(clean_concept_name(";数据段"), "汇编语言")
+    assert not is_valid_concept_name("汇编语言02", "汇编语言")
+    assert not is_valid_concept_name("MOV CX,0 ;传送指令，具有2个操作数")
+    assert not is_valid_concept_name("例题 求绝对值")
+    assert not is_valid_concept_name("例4.2 判断有无实根－1/2")
+    assert not is_valid_concept_name("Ada Lovelace", "汇编语言")
+    assert not is_valid_concept_name("理解程序逻辑和算术运算")
+
+
+def test_admin_content_is_reviewed_before_publish(monkeypatch):
+    from app.models.entities import Card
+    from app.routers.courses import _is_admin_content_card
+    from app.services import generation, llm
+
+    admin_goal = "了解本课程的主题为“汇编语言与逆向技术基础”，并知道课程主讲人与课程联系渠道。"
+    admin_lecture = (
+        "课程联系渠道包括电话15652355366、邮箱wangjie_s@hust.edu.cn以及QQ群1132227479。"
+    )
+    assert generation.is_admin_content_text(admin_goal)
+    assert generation.is_admin_content_text(admin_lecture)
+    assert generation.is_admin_content_text("了解本课程的考核要求、学习要求与评分标准。")
+    screenshot_summary = (
+        "本关明确了课程的教学环境与要求：采用DOSBox虚拟环境+MASM汇编程序，使用简化段定义源程序格式；"
+        "学习重点是理解和掌握基本指令、了解汇编系统和伪指令的基本内容；同时强调上机实践，要求熟练进行编程和调试。"
+    )
+    assert generation.is_admin_content_text(screenshot_summary)
+    assert generation.is_admin_dominant_text(screenshot_summary)
+    assert generation.is_generic_goal_text(
+        "学完这一节，能说清「汇编语言程序格式」的要点。"
+    )
+    assert not generation.is_generic_goal_text(
+        "理解指令系统的基本概念，掌握8086指令系统的功能分组。"
+    )
+    outline_prompt_lecture = (
+        "教学内容\n第1章 汇编语言基础知识\n第2章 8086的指令系统\n"
+        "第3章 汇编语言程序格式\nPrompt1：我想为这个课堂弄一个专门的问答机器人，"
+        "我会给你课堂对应的教材信息和ppt信息，然后你根据这些信息搭建。"
+    )
+    assert generation.is_low_information_text(outline_prompt_lecture)
+    assert generation.is_outline_only_text(outline_prompt_lecture)
+    assert generation.is_prompt_like_text(outline_prompt_lecture)
+    assert generation.is_low_information_text("本关小结：汇编语言基础知识。建议回到原文对应页再核对一遍。")
+    assert not generation.is_low_information_text(
+        "本节讲解 8086 的寻址方式：立即寻址、寄存器寻址和存储器寻址的区别与适用场景。"
+    )
+    assert _is_admin_content_card(Card(type="prereq", payload={"text": outline_prompt_lecture}))
+    assert _is_admin_content_card(Card(type="remedy", payload={"text": outline_prompt_lecture}))
+    assert not generation.is_admin_content_text("条件概率满足 P(A∩B)=P(A)P(B|A)。")
+    assert generation.is_admin_dominant_text(
+        "课程名称：汇编语言\n英文名称：Assembly\n主讲人：王杰\n联系方式：见群公告"
+    )
+
+    monkeypatch.setattr(llm, "enabled", lambda: True)
+    monkeypatch.setattr(
+        llm,
+        "chat_json",
+        lambda *args, **kwargs: {
+            "goal": admin_goal,
+            "lecture": admin_lecture,
+            "summary": "本关介绍课程名称、主讲人及联系方式。",
+            "citations": [{"evidence_id": 1, "quote": "课程联系渠道"}],
+        },
+    )
+    content = generation.generate_stage_content(
+        "汇编语言基础知识",
+        [
+            {
+                "evidence_id": 1,
+                "text": "课程联系渠道：电话15652355366，邮箱wangjie_s@hust.edu.cn",
+                "page": 1,
+                "bbox": None,
+                "locator": {},
+            }
+        ],
+    )
+    assert content is None
+
+
+def test_admin_meta_goal_card_is_not_presented(client):
+    from app.models.entities import Card
+
+    cid = client.post(
+        "/courses", json={"mode": "steady", "deadline_days": 7, "daily_minutes": 30}
+    ).json()["id"]
+    with SessionLocal() as db:
+        first = (
+            db.query(Card)
+            .filter_by(course_id=cid)
+            .order_by(Card.order_index)
+            .first()
+        )
+        assert first is not None and first.type == "goal"
+        payload = dict(first.payload or {})
+        payload["text"] = (
+            "了解本课程的主题为“汇编语言与逆向技术基础”，并知道课程主讲人与课程联系渠道。"
+        )
+        first.payload = payload
+        first_order = first.order_index
+        db.commit()
+    current = client.get(f"/courses/{cid}/current").json()
+    assert current["card"]["payload"]["text"] != payload["text"]
+    assert current["progress"]["cursor"] > first_order
+
+
+def test_boilerplate_goal_card_is_not_presented(client):
+    from app.models.entities import Card
+
+    cid = client.post(
+        "/courses", json={"mode": "steady", "deadline_days": 7, "daily_minutes": 30}
+    ).json()["id"]
+    with SessionLocal() as db:
+        first = (
+            db.query(Card)
+            .filter_by(course_id=cid)
+            .order_by(Card.order_index)
+            .first()
+        )
+        assert first is not None and first.type == "goal"
+        payload = dict(first.payload or {})
+        payload["text"] = "学完这一节，能说清「汇编语言程序格式」的要点。"
+        first.payload = payload
+        first_order = first.order_index
+        db.commit()
+    current = client.get(f"/courses/{cid}/current").json()
+    assert current["card"]["type"] != "goal"
+    assert current["progress"]["cursor"] > first_order
 
 
 def test_llm_question_keeps_generated_remedy():
@@ -733,7 +955,7 @@ def test_llm_authors_stage_content_on_upload(client, monkeypatch):
     monkeypatch.setattr(llm, "chat_json", fake)
     course = client.post(
         "/courses",
-        json={"subject": "线性代数", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
+        json={"subject": "线性代数", "learning_mode": "assist", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
     ).json()
     prs = Presentation()
     slide = prs.slides.add_slide(prs.slide_layouts[1])
@@ -772,7 +994,7 @@ def test_selecting_stage_backfills_llm_content(client, monkeypatch):
 
     course = client.post(
         "/courses",
-        json={"subject": "线性代数", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
+        json={"subject": "线性代数", "learning_mode": "assist", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
     ).json()
     prs = Presentation()
     slide = prs.slides.add_slide(prs.slide_layouts[1])
@@ -859,7 +1081,7 @@ def test_llm_generation_creates_questions(client, monkeypatch):
 
     course = client.post(
         "/courses",
-        json={"subject": "线性代数", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
+        json={"subject": "线性代数", "learning_mode": "assist", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
     ).json()
     prs = Presentation()
     slide = prs.slides.add_slide(prs.slide_layouts[1])
@@ -879,16 +1101,16 @@ def test_llm_generation_creates_questions(client, monkeypatch):
     )
     assert upload.status_code == 200, upload.text
 
-    # 卡片顺序：目标 → 讲义 → 2 道题 → 小结
+    # 卡片顺序：讲义 → 2 道题（无学科信息的模板目标/小结不再展示）
     kinds = []
     question_payloads = []
-    for _ in range(5):
+    for _ in range(3):
         cur = client.get(f"/courses/{course['id']}/current").json()
         kinds.append(cur["card"]["type"])
         if cur["card"]["type"] == "question":
             question_payloads.append(cur["card"]["payload"])
         client.post(f"/courses/{course['id']}/events", json={"type": "skip"})
-    assert kinds == ["goal", "lecture", "question", "question", "summary"]
+    assert kinds == ["lecture", "question", "question"]
     assert question_payloads
     assert question_payloads[0]["citations"]
     assert question_payloads[0]["citations"][0]["evidence_id"]
@@ -928,7 +1150,7 @@ def test_solver_conflict_triggers_rule_debate(client, monkeypatch):
 
     course = client.post(
         "/courses",
-        json={"subject": "线性代数", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
+        json={"subject": "线性代数", "learning_mode": "assist", "mode": "steady", "deadline_days": 7, "daily_minutes": 30},
     ).json()
     prs = Presentation()
     slide = prs.slides.add_slide(prs.slide_layouts[1])
@@ -1109,32 +1331,11 @@ def test_llm_concepts_from_search(client, monkeypatch):
     assert [c["name"] for c in concepts] == ["线性表与链表", "栈与队列"]
 
 
-def test_debate_and_refusal(client):
+def test_debate_and_refusal():
     from app.services.debate import quote_hit
 
     assert quote_hit("条件概率定义", ["条件概率定义为 P(B|A)=P(A∩B)/P(A)"])
     assert not quote_hit("两条互补路径必须相加", ["条件概率定义为 P(B|A)=P(A∩B)/P(A)"])
-
-    cid = client.post(
-        "/courses", json={"mode": "steady", "deadline_days": 7, "daily_minutes": 30}
-    ).json()["id"]
-
-    # 条件概率有证据：主张方引用命中、质疑方没有可核验反证、swap 一致
-    res = client.post(f"/courses/{cid}/debates", json={}).json()
-    assert res["verdict"]["decision"] == "pass"
-    assert res["verdict"]["reason"]
-    assert not any(d["type"] == "quote_unverified" for d in res["verdict"]["defects"])
-    assert all(d["type"] != "cite_missing" for d in res["verdict"]["defects"])
-    assert res["verdict"]["swap_consistent"] is True
-
-    # 独立性目前没有证据：直接 reject
-    questions = client.get(f"/courses/{cid}/questions").json()["questions"]
-    indep = next(q for q in questions if q["concept_code"] == "independence")
-    res2 = client.post(
-        f"/courses/{cid}/debates", json={"question_id": indep["id"]}
-    ).json()
-    assert res2["verdict"]["decision"] == "reject"
-    assert res2["verdict"]["defects"][0]["type"] == "no_evidence"
 
 
 def test_full_flow(client):
@@ -1150,24 +1351,11 @@ def test_full_flow(client):
     assert len(plan["concepts"]) == 4
     assert "天" in plan["budget_note"]
 
-    coverage = client.get(f"/courses/{cid}/coverage").json()
-    assert coverage["gap_count"] >= 1  # 预置包故意留了一个缺口用于演示换源
 
-
-def test_swap_source_fills_gap(client):
+def test_answer_flow_marks_evidence_and_remedy(client):
     cid = client.post(
         "/courses", json={"mode": "steady", "deadline_days": 7, "daily_minutes": 30}
     ).json()["id"]
-    before = client.get(f"/courses/{cid}/coverage").json()
-    gap = next(r for r in before["rows"] if r["status"] == "gap")
-    res = client.post(f"/courses/{cid}/coverage/{gap['code']}/swap").json()
-    assert res["status"] == "swapped"
-    assert res["title"]
-
-    after = client.get(f"/courses/{cid}/coverage").json()
-    row = next(r for r in after["rows"] if r["code"] == gap["code"])
-    assert row["status"] == "ready"
-    assert after["gap_count"] == before["gap_count"] - 1
 
     cur = _next_question(client, cid)
     payload = cur["card"]["payload"]
@@ -1184,7 +1372,11 @@ def test_swap_source_fills_gap(client):
     ).json()
     assert res["correct"] is False
     assert res["error_cause"]
+    assert res["error_cause_label"]
     assert res["remedy"]["title"]
+    assert "下一步" in res["remedy"]["text"]
+    assert res["knowledge"]["tested"] is True
+    assert res["knowledge"]["evidence_count"] == 1
     assert len(res["inserted"]) >= 1
 
     # 下一张卡应是补救卡
@@ -1209,7 +1401,7 @@ def test_stages_and_summary(client):
     assert len(stages) == 4
     assert stages[0]["status"] == "current"
     assert stages[0]["done_cards"] == 0
-    assert all(s["status"] == "locked" for s in stages[1:])
+    assert all(s["status"] == "open" for s in stages[1:])
     assert stages[0]["accuracy"] is None  # 没有证据就是 null，不是 0
 
     summary = client.get(f"/courses/{cid}/stages/{stages[0]['stage_id']}/summary").json()
@@ -1217,6 +1409,14 @@ def test_stages_and_summary(client):
     assert summary["accuracy"] is None
     assert summary["evidence_count"] == 0
     assert summary["next_stage_id"] == stages[1]["stage_id"]
+
+    # 不逐关解锁：可以直接跳到后面的关卡
+    target = stages[2]
+    selected = client.post(f"/courses/{cid}/stages/{target['stage_id']}/select")
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["stage_id"] == target["stage_id"]
+    current = client.get(f"/courses/{cid}/current").json()
+    assert current["stage_id"] == target["stage_id"]
 
 
 def test_stage_estimate_uses_actual_cards():
@@ -1262,6 +1462,7 @@ def test_help_gradient(client):
     ).json()
     assert res["correct"] is True
     assert res["independent"] is False
+    assert res["knowledge"]["evidence_count"] == 0
     m = client.get(f"/courses/{cid}/mastery").json()
     assert all(not v["tested"] for v in m["dimensions"].values())
 
@@ -1317,10 +1518,6 @@ def test_upload_pdf(client):
     body = res.json()
     assert body["evidences"] >= 1
     assert body["matched"], "至少匹配到一个知识点"
-
-    coverage = client.get(f"/courses/{cid}/coverage").json()
-    materials = " ".join(m for row in coverage["rows"] for m in row["materials"])
-    assert "sample-syllabus" in materials
 
     resources = client.get(f"/courses/{cid}/resources").json()["resources"]
     assert any(r["title"] == "sample-syllabus" for r in resources)
@@ -1440,13 +1637,14 @@ def test_qa_model_self_decline_marks_declined(client, monkeypatch):
 
     monkeypatch.setattr(llm, "enabled", lambda: True)
     monkeypatch.setattr(
-        llm, "chat", lambda *args, **kwargs: "无法确认。给定证据不足，不能据此回答。"
+        llm, "chat_json", lambda *args, **kwargs: {"declined": True}
     )
     cid = client.post(
         "/courses", json={"mode": "steady", "deadline_days": 7, "daily_minutes": 30}
     ).json()["id"]
     res = client.post(
-        f"/courses/{cid}/messages", json={"question": "条件概率的定义是什么？"}
+        f"/courses/{cid}/messages",
+        json={"question": "条件概率的定义是什么？", "explain": True},
     ).json()
     assert res["declined"] is True
     assert "缺口" in res["answer"] or "自动换源" in res["answer"]

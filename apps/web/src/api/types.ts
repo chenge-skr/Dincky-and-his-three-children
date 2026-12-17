@@ -12,49 +12,19 @@ export interface Course {
   subject: string;
   goal_type: string;
   mode: Mode;
+  learning_mode: "source" | "assist";
   deadline_days: number;
   daily_minutes: number;
   status: string;
-  content_version?: number;
-  content_frozen_at?: string | null;
-  supports_derivation?: boolean;
 }
 
-export interface DraftQuestion {
-  id: number;
-  concept_code: string;
-  concept_name: string;
-  stem: string;
-  dimension: string;
-  review_status: string;
-  version: number;
-}
-
-export interface CleanupMember {
-  stage_id: number;
-  concept_code: string;
-  name: string;
-  order: number;
-}
-
-export interface CleanupGroup {
-  key: string;
-  keep: CleanupMember;
-  merge: CleanupMember[];
-}
-
-export interface CleanupPreview {
+export interface Provenance {
   course_id: number;
-  current_stage_id: number | null;
-  groups: CleanupGroup[];
-  eligible: number;
-}
-
-export interface DraftsInfo {
-  course_id: number;
-  content_version: number;
-  frozen_at: string | null;
-  drafts: DraftQuestion[];
+  learning_mode: "source" | "assist";
+  content: Record<string, number>;
+  questions: Record<string, number>;
+  evidence_count: number;
+  resource_count: number;
 }
 
 export interface GoalInfo {
@@ -102,18 +72,35 @@ export interface Plan {
   reasons: string[];
 }
 
+export interface BKTState {
+  concept_code?: string;
+  probability: number;
+  mastery_percent: number;
+  confidence: number;
+  evidence_count: number;
+  tested: boolean;
+  provisional: boolean;
+  label: string;
+  last_attempt_at?: string | null;
+  next_review_days?: number;
+}
+
 export interface StageItem {
   stage_id: number;
   order: number;
   concept_code: string;
   concept_name: string;
   est_minutes: number;
-  status: "done" | "current" | "locked";
+  status: "done" | "current" | "open";
   total_cards: number;
   done_cards: number;
   accuracy: number | null;
   needs_retest: boolean;
   qa_focus?: boolean;
+  mastery_probability?: number | null;
+  mastery_confidence?: number | null;
+  mastery_evidence?: number;
+  mastery_label?: string | null;
 }
 
 export interface Stages {
@@ -129,21 +116,10 @@ export interface NextStageResult {
   reason: string;
   info: number;
   reordered: boolean;
-}
-
-export interface CoverageRow {
-  code: string;
-  name: string;
-  status: "ready" | "preparing" | "gap" | "skipped";
-  materials: string[];
-  gap_reason: string | null;
-  gap_signals: number;
-}
-
-export interface Coverage {
-  course_id: number;
-  rows: CoverageRow[];
-  gap_count: number;
+  mastery_probability?: number | null;
+  mastery_confidence?: number | null;
+  mastery_evidence?: number;
+  recent_errors?: number;
 }
 
 export interface DimensionEvidence {
@@ -165,6 +141,7 @@ export interface Dimension {
 export interface Mastery {
   course_id: number;
   dimensions: Record<string, Dimension>;
+  knowledge?: Record<string, BKTState>;
 }
 
 export interface Option {
@@ -188,13 +165,14 @@ export interface CardPayload {
   end_ms?: number;
   src?: string;
   citations?: { evidence_id: number | null; page: number | null; bbox: number[] | null; quote: string }[];
+  authored_by?: "rules" | "llm" | string;
 }
 
 export interface Card {
   id: number;
   stage_id: number;
   order_index: number;
-  type: "goal" | "lecture" | "example" | "video" | "question" | "remedy" | "summary";
+  type: "goal" | "lecture" | "example" | "video" | "question" | "remedy" | "prereq" | "summary";
   payload: CardPayload;
 }
 
@@ -203,19 +181,23 @@ export interface Current {
   concept: string | null;
   card: Card | null;
   finished: boolean;
-  progress: { cursor: number; total: number; waiting_for_materials?: boolean };
+  progress: { cursor: number; total: number; waiting_for_materials?: boolean; can_back?: boolean };
 }
 
 export interface Remedy {
   title: string;
   text: string;
   target: string;
+  cause?: string | null;
+  cause_label?: string | null;
+  citations?: { evidence_id?: number | null; page?: number | null; bbox?: number[] | null; quote?: string }[];
 }
 
 export interface EventResponse {
   correct: boolean | null;
   correct_option_id?: string | null;
   error_cause: string | null;
+  error_cause_label?: string | null;
   deduplicated?: boolean;
   remedy: Remedy | null;
   inserted: Card[];
@@ -233,6 +215,8 @@ export interface EventResponse {
     expected: number;
     needs_rework: boolean;
   } | null;
+  knowledge?: BKTState | null;
+  retest?: { of: string; passed: boolean } | null;
 }
 
 export interface StageSummary {
@@ -243,6 +227,10 @@ export interface StageSummary {
   evidence_count: number;
   dimensions: Record<string, Dimension>;
   next_stage_id: number | null;
+  mastery_probability?: number | null;
+  mastery_confidence?: number | null;
+  mastery_evidence?: number;
+  mastery_label?: string | null;
 }
 
 export interface VideoItem {
@@ -351,11 +339,21 @@ export interface AgentGraphInfo {
   tasks: AgentTaskInfo[];
 }
 
-export interface SwapResult {
-  course_id: number;
-  concept_code: string;
-  status: string;
-  title: string | null;
+export interface ReportDay {
+  day: string;
+  attempts: number;
+  correct: number;
+  accuracy: number | null;
+  minutes: number;
+  cards: number;
+}
+
+export interface ReportConcept {
+  code: string;
+  name: string;
+  accuracy: number | null;
+  samples: number;
+  bkt?: BKTState;
 }
 
 export interface ReportInfo {
@@ -380,6 +378,21 @@ export interface ReportInfo {
   error_causes: { cause: string; count: number }[];
   study_minutes: number;
   study_cards: number;
+  attempt_accuracy: number | null;
+  independent_accuracy: number | null;
+  first_attempt_accuracy: number | null;
+  attempted_questions: number;
+  question_coverage: number | null;
+  mastered_questions: number;
+  wrong_questions: number;
+  average_attempts_per_question: number | null;
+  helped_attempt_count: number;
+  active_days: number;
+  streak_days: number;
+  last_study_day: string | null;
+  average_minutes_per_active_day: number | null;
+  daily: ReportDay[];
+  concepts: ReportConcept[];
 }
 
 export interface ReviewQuestion {
@@ -416,103 +429,6 @@ export interface TodayInfo {
   cards_done: number;
   exhausted: boolean;
   plan?: TodayPlanItem[];
-}
-
-export interface QuestionBrief {
-  id: number;
-  concept_code: string;
-  concept_name: string;
-  stem: string;
-  has_derivation: boolean;
-}
-
-export interface DebateArgument {
-  side: "pro" | "con";
-  text: string;
-  cites: number[];
-  quotes: string[];
-  support?: number | null;
-}
-
-export interface DebateRound {
-  round: number;
-  arguments: DebateArgument[];
-}
-
-export interface DebateDefect {
-  type: string;
-  side?: string;
-  detail?: string;
-  quote?: string;
-}
-
-export interface Debate {
-  id: number;
-  question_id: number;
-  question: string;
-  answer: string;
-  rounds: DebateRound[];
-  verdict: {
-    decision: "pass" | "repair" | "reject" | "inconclusive" | string;
-    defects: DebateDefect[];
-    rule_score: number;
-    swap_consistent: boolean;
-    reason?: string;
-    pro_verified?: boolean;
-    con_verified?: boolean;
-  };
-  created_at: string;
-}
-
-export interface DerivationStep {
-  index: number;
-  text: string;
-  ok: boolean;
-  status: string;
-  detail: string;
-}
-
-export interface DerivationResult {
-  question_id: number;
-  supported: boolean;
-  steps: DerivationStep[];
-  first_bad_index: number | null;
-  verdict: string | null;
-  counterfactual: {
-    available: boolean;
-    fixed_step: string | null;
-    remaining_bad: number[];
-    still_ok: boolean;
-  } | null;
-  detail: string | null;
-}
-
-export interface ItemInfo {
-  question_id: number;
-  stem: string;
-  concept_code: string;
-  a: number;
-  b: number;
-  prior_b: number;
-  attempts: number;
-  correct_count: number;
-  accuracy: number | null;
-  needs_rework: boolean;
-  info: number;
-}
-
-export interface Calibration {
-  course_id: number;
-  theta: number;
-  rework_count: number;
-  items: ItemInfo[];
-  recommendation: {
-    stage_id: number | null;
-    concept_code: string | null;
-    concept_name: string | null;
-    info: number | null;
-    reason: string | null;
-  } | null;
 }
 
 export interface EvidenceItem {
@@ -554,6 +470,12 @@ export interface QaCitation {
   image_url: string | null;
 }
 
+export interface HealthConfig {
+  deepseek_enabled: boolean;
+  offline_mode: boolean;
+  search_online?: boolean;
+}
+
 export interface QaResponse {
   question: string;
   answer: string;
@@ -563,6 +485,7 @@ export interface QaResponse {
   concept_code: string | null;
   card_id?: number | null;
   help_level?: number;
+  explain?: boolean;
 }
 
 export interface MessageItem {
@@ -598,22 +521,7 @@ export interface ShareDoc {
   budget_note: string;
   stages: ShareStage[];
   mastery: Record<string, Dimension>;
-  coverage: { code: string; name: string; status: string; materials: string[] }[];
   evidences: { page: number | null; text: string }[];
-}
-
-export interface Term {
-  zh: string;
-  en: string;
-  note: string;
-}
-
-export interface TermsResponse {
-  course_id: number;
-  terms: Term[];
-  source: string;
-  generated_by: string;
-  cached: boolean;
 }
 
 export interface DiffItem {

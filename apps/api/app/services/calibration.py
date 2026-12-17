@@ -82,9 +82,15 @@ def update(db: Session, course_id: int, question: Question, correct: bool) -> di
 
 
 def pick_question(
-    db: Session, course_id: int, concept_code: str, exclude_id: int, theta: float
+    db: Session,
+    course_id: int,
+    concept_code: str,
+    exclude_id: int,
+    theta: float,
+    *,
+    cause: str | None = None,
 ) -> Question | None:
-    """在同学科的替补题里选信息量最大的一道。"""
+    """在同学科的替补题里选信息量最大的一道；优先覆盖同一错因。"""
     candidates = (
         db.query(Question)
         .filter(
@@ -104,8 +110,15 @@ def pick_question(
     def score(q: Question) -> float:
         item = items.get(q.id)
         if not item:
-            return information(1.0, theta, prior_b(q.difficulty_prior))
-        return information(item.a, theta, item.b)
+            value = information(1.0, theta, prior_b(q.difficulty_prior))
+        else:
+            value = information(item.a, theta, item.b)
+        if cause and any(
+            isinstance(option, dict) and option.get("error_cause") == cause
+            for option in (q.options or [])
+        ):
+            value += 0.12
+        return value
 
     return max(candidates, key=score)
 
@@ -113,8 +126,9 @@ def pick_question(
 def recommend_next_stage(db: Session, course, current_stage) -> dict | None:
     """在当前能力下，给未完成关卡按信息量排序，返回最值得先学的一关。"""
     from ..models.entities import Stage
-    from .scoring import concept_accuracy
+    from . import knowledge_tracing
 
+    states = knowledge_tracing.course_states(db, course.id)
     theta = ensure_ability(db, course.id).theta
     stages = db.query(Stage).filter_by(course_id=course.id).all()
     items = {
@@ -136,17 +150,12 @@ def recommend_next_stage(db: Session, course, current_stage) -> dict | None:
         concept = concepts.get(stage.concept_id)
         if not concept:
             continue
-        if concept_accuracy(db, course.id, concept.code) is not None and (
-            concept_accuracy(db, course.id, concept.code) or 0
-        ) >= 80:
+        if knowledge_tracing.mastered(states.get(concept.code) or {}):
             continue
-        ok = True
-        for code in prereq.get(concept.code, set()):
-            acc = concept_accuracy(db, course.id, code)
-            if acc is None or acc < 60:
-                ok = False
-                break
-        if not ok:
+        if any(
+            not knowledge_tracing.prerequisite_ready(states.get(code) or {})
+            for code in prereq.get(concept.code, set())
+        ):
             continue
         qs = (
             db.query(Question)

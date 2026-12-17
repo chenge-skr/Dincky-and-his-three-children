@@ -111,6 +111,56 @@ def test_docx_upload_uses_headings_and_tables(client):
     assert any(e["locator"].get("table") for e in evidences)
 
 
+def test_direct_text_material_uses_headings_and_evidence(client):
+    cid = _course(client, subject="笔记测试")
+    text = (
+        "# 条件概率\n\n"
+        "条件概率定义为 P(B|A)=P(A∩B)/P(A)，要求 P(A)>0。\n\n"
+        "# 全概率\n\n"
+        "全概率公式把互斥分支的概率相加。"
+    )
+    response = client.post(
+        f"/courses/{cid}/resources/text",
+        json={"title": "概率论手写笔记", "text": text},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["resource"]["kind"] == "txt"
+    assert body["evidences"] >= 2
+    concepts = client.get(f"/courses/{cid}/concepts").json()["concepts"]
+    assert [item["name"] for item in concepts] == ["条件概率", "全概率"]
+    evidences = client.get(f"/courses/{cid}/evidences").json()["evidences"]
+    assert all(item["locator"]["kind"] == "text" for item in evidences)
+    assert all(item["page"] is None for item in evidences)
+    assert any(item["locator"].get("section") == 2 for item in evidences)
+
+    repeated = client.post(
+        f"/courses/{cid}/resources/text",
+        json={"title": "概率论手写笔记", "text": text},
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["deduplicated"] is True
+
+
+def test_parse_plain_text_chapter_headings():
+    from pathlib import Path
+    import tempfile
+
+    text = (
+        "第1章 矩阵与行列式\n\n矩阵是数表。\n\n"
+        "第2章 向量空间\n\n向量空间对加法和数乘封闭。"
+    )
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "notes.txt"
+        path.write_text(text, encoding="utf-8")
+        blocks, meta, parser = documents.parse_text(path, display_name="课堂笔记")
+    assert parser == "text"
+    titles = [block["text"] for block in blocks if block["role"] == "title"]
+    assert titles == ["第1章 矩阵与行列式", "第2章 向量空间"]
+    assert meta["sections"] == 2
+    assert meta["headings"] == 2
+
+
 def test_markdown_txt_html_csv_upload(client):
     cases = [
         (
@@ -120,7 +170,8 @@ def test_markdown_txt_html_csv_upload(client):
             "条件概率",
             "markdown",
         ),
-        ("notes.txt", "第一段正文。\n\n第二段正文。".encode("utf-8"), "txt", "notes", "text"),
+        # 文件名不能作为知识点/关卡名；无标题的 txt/csv 回退到科目名。
+        ("notes.txt", "第一段正文。\n\n第二段正文。".encode("utf-8"), "txt", "线性代数", "text"),
         (
             "page.html",
             "<html><body><h1>标题一</h1><p>正文一</p></body></html>".encode("utf-8"),
@@ -128,7 +179,7 @@ def test_markdown_txt_html_csv_upload(client):
             "标题一",
             "html",
         ),
-        ("sheet.csv", b"name,formula\ncond,P(B|A)\n", "csv", "sheet", "csv"),
+        ("sheet.csv", b"name,formula\ncond,P(B|A)\n", "csv", "线性代数", "csv"),
     ]
     for filename, payload, kind, concept_name, locator_kind in cases:
         cid = _course(client, subject="线性代数")
@@ -220,6 +271,72 @@ def test_stage_order_follows_prerequisites_not_input_order():
     )
     assert [c["name"] for c in ordered] == ["前置知识", "后续知识"]
     assert edges["m1"] == ["m2"]
+
+
+def test_scheduler_uses_bkt_mastery_and_prerequisites(client):
+    from app.core.db import SessionLocal
+    from app.models.entities import Attempt, Concept, ConceptEdge, Question
+
+    cid = _course(client, subject="路径测试")
+    response = client.post(
+        f"/courses/{cid}/resources/upload",
+        files={
+            "file": (
+                "path.md",
+                (
+                    "# 前置知识\n\n"
+                    "前置知识是后续学习的基础，需要先掌握核心概念、判断条件和基本步骤。\n\n"
+                    "前置知识还包括概念之间的关系和适用条件。\n\n"
+                    "# 后续知识\n\n"
+                    "后续知识建立在前置知识之上，使用前置知识的定义和步骤解决更复杂的问题。\n"
+                ).encode("utf-8"),
+                "text/markdown",
+            )
+        },
+    )
+    assert response.status_code == 200, response.text
+    stages = client.get(f"/courses/{cid}/stages").json()["stages"]
+    assert len(stages) == 2
+    db = SessionLocal()
+    try:
+        first = db.query(Concept).filter_by(course_id=cid, code=stages[0]["concept_code"]).first()
+        second = db.query(Concept).filter_by(course_id=cid, code=stages[1]["concept_code"]).first()
+        assert first and second
+        questions = (
+            db.query(Question)
+            .filter_by(course_id=cid, concept_code=first.code)
+            .limit(2)
+            .all()
+        )
+        assert len(questions) >= 2
+        db.add(ConceptEdge(course_id=cid, src=first.code, dst=second.code))
+        for question in questions:
+            db.add(
+                Attempt(
+                    course_id=cid,
+                    question_id=question.id,
+                    selected="a",
+                    correct=True,
+                    error_cause=None,
+                    help_level=0,
+                    independent=True,
+                )
+            )
+        db.commit()
+    finally:
+        db.close()
+
+    from app.services import knowledge_tracing
+
+    with SessionLocal() as db:
+        first_state = knowledge_tracing.concept_state(db, cid, first.code)
+    assert knowledge_tracing.mastered(first_state)
+
+    chosen = client.post(f"/courses/{cid}/next-stage/select").json()
+    assert chosen["stage_id"] == stages[1]["stage_id"]
+    assert chosen["reordered"] is True
+    assert chosen["mastery_evidence"] == 0
+    assert chosen["reason"]
 
 
 def test_scheduler_respects_prerequisites_and_retest(client):

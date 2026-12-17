@@ -56,6 +56,16 @@ MIGRATIONS: list[tuple[str, list[str]]] = [
             "CREATE INDEX IF NOT EXISTS ix_agent_artifacts_artifact_type ON agent_artifacts(artifact_type)",
         ],
     ),
+    (
+        "0004_learning_mode",
+        [
+            "ALTER TABLE courses ADD COLUMN learning_mode VARCHAR(16) DEFAULT 'source'",
+            "UPDATE courses SET learning_mode='assist' WHERE EXISTS ("
+            "SELECT 1 FROM cards WHERE cards.course_id = courses.id "
+            "AND cards.type IN ('goal','lecture','summary','example') "
+            "AND json_extract(cards.payload, '$.authored_by') = 'llm')",
+        ],
+    ),
 ]
 
 
@@ -79,6 +89,20 @@ def _skip_existing_column(conn, statement: str) -> bool:
     return any(row[1] == column for row in columns)
 
 
+def _skip_missing_update_table(conn, statement: str) -> bool:
+    match = re.match(r"\s*UPDATE\s+(\w+)", statement, flags=re.IGNORECASE)
+    if not match:
+        return False
+    table = match.group(1)
+    return (
+        conn.execute(
+            text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:name"),
+            {"name": table},
+        ).first()
+        is None
+    )
+
+
 def run_migrations(target: Engine | None = None) -> list[str]:
     """创建 schema_migrations 并应用尚未执行的版本，返回本次应用的版本。"""
     target = target or default_engine
@@ -99,6 +123,8 @@ def run_migrations(target: Engine | None = None) -> list[str]:
                 continue
             for statement in statements:
                 if _skip_existing_column(conn, statement):
+                    continue
+                if _skip_missing_update_table(conn, statement):
                     continue
                 conn.execute(text(statement))
             conn.execute(

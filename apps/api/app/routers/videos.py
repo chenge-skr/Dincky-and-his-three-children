@@ -141,7 +141,7 @@ def ask_video(course_id: int, body: AskVideoIn, db: Session = Depends(get_db)):
         bbox = video_retrieval.valid_bbox(body.bbox)
     except (ValueError, TypeError) as exc:
         raise HTTPException(422, str(exc)) from exc
-    result = video_service.ask(db, resource, body.t_ms, body.question, bbox)
+    result = video_service.ask(db, resource, body.t_ms, body.question, bbox, explain=body.explain)
     if resource.license == "user-upload" and video_jobs.directory_for(resource):
         from ..services.catalog import ensure_conversation
         from ..services.qa import _concept_of

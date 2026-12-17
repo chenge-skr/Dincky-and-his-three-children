@@ -7,7 +7,14 @@ from datetime import timedelta
 from sqlalchemy.orm import Session
 
 from ..models.entities import Card, Concept, Question, Review, Stage, utcnow
+from . import knowledge_tracing
 from .policy import get_policy
+
+
+def _is_admin_question(question: Question) -> bool:
+    from .generation import is_blocked_question
+
+    return is_blocked_question({"stem": question.stem, "options": question.options or []})
 
 
 def _active(db: Session, course_id: int, question_id: int) -> Review | None:
@@ -27,6 +34,8 @@ def schedule_after_attempt(db: Session, course, question: Question, correct: boo
     if correct:
         if active is not None:
             active.completed = True
+        state = knowledge_tracing.concept_state(db, course.id, question.concept_code)
+        gap_days = knowledge_tracing.review_gap_days(state, gap_days)
         fresh = Review(
             course_id=course.id,
             concept_code=question.concept_code,
@@ -56,7 +65,7 @@ def schedule_after_attempt(db: Session, course, question: Question, correct: boo
 
 def due_rows(db: Session, course_id: int, limit: int = 30):
     now = utcnow()
-    return (
+    rows = (
         db.query(Review)
         .filter(
             Review.course_id == course_id,
@@ -67,6 +76,13 @@ def due_rows(db: Session, course_id: int, limit: int = 30):
         .limit(limit)
         .all()
     )
+    filtered = []
+    for review in rows:
+        question = db.get(Question, review.question_id) if review.question_id else None
+        if question is not None and _is_admin_question(question):
+            continue
+        filtered.append(review)
+    return filtered
 
 
 def due_payload(db: Session, course_id: int, limit: int = 30) -> list[dict]:
@@ -110,8 +126,15 @@ def due_payload(db: Session, course_id: int, limit: int = 30) -> list[dict]:
 
 
 def upcoming_count(db: Session, course_id: int) -> int:
-    return int(
+    rows = (
         db.query(Review)
         .filter(Review.course_id == course_id, Review.completed.is_(False))
-        .count()
+        .all()
     )
+    count = 0
+    for review in rows:
+        question = db.get(Question, review.question_id) if review.question_id else None
+        if question is not None and _is_admin_question(question):
+            continue
+        count += 1
+    return count

@@ -75,6 +75,7 @@ def discover(db: Session, course: Course) -> dict:
         {
             "sources": sources,
             "source_analyses": [item.result.payload for item in analyses],
+            "subject": course.subject,
         },
         dependencies=[item.task.task_key for item in analyses] or [scout.task.task_key],
         input_artifacts=[item.artifact.artifact_key for item in analyses]

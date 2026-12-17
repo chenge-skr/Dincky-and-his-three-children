@@ -94,18 +94,8 @@ def main() -> int:
             f"image_url={first['image_url']} locator={first.get('locator')}"
         )
 
-    qs = c.get(f"/courses/{cid}/questions").json()["questions"]
-    if qs:
-        say()
-        say("⑤ 质检辩论（真实规则裁判）")
-        started = time.time()
-        debate = c.post(f"/courses/{cid}/debates", json={"question_id": qs[0]["id"]}).json()
-        say(f"辩论裁决: {debate['verdict']['decision']} | {debate['verdict'].get('reason')} ({time.time() - started:.1f}s)")
-        for arg in debate["rounds"][0]["arguments"]:
-            say(f"  {arg['side']} cites={arg['cites']} quotes={[q[:60] for q in arg['quotes']]}")
-
     say()
-    say("⑥ 课内问答")
+    say("⑤ 课内问答")
     for q in ["矩阵是什么？", "矩阵的特征值怎么求？"]:
         started = time.time()
         r = c.post(f"/courses/{cid}/messages", json={"question": q}).json()
@@ -116,7 +106,7 @@ def main() -> int:
         say(f"  回答: {r['answer'][:160]}")
 
     say()
-    say("⑦ 构建轨迹")
+    say("⑥ 构建轨迹")
     for e in c.get(f"/courses/{cid}/traces").json()["events"]:
         say(f"  {e['agent']}: {e['message']}")
 

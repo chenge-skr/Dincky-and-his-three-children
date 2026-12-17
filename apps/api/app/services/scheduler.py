@@ -9,6 +9,7 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from ..models.entities import (
+    Attempt,
     Card,
     Concept,
     ConceptEdge,
@@ -18,8 +19,7 @@ from ..models.entities import (
     Stage,
     StudyState,
 )
-from . import calibration, cards as cards_service, generation, llm
-from .scoring import concept_accuracy
+from . import calibration, cards as cards_service, generation, knowledge_tracing, llm
 
 
 def _stage_cards(cards: list[Card], stage_id: int) -> list[Card]:
@@ -69,6 +69,7 @@ def _candidate(
         item.question_id: item
         for item in db.query(ItemParam).filter_by(course_id=course.id).all()
     }
+    states = knowledge_tracing.course_states(db, course.id)
     best: dict | None = None
     for stage in stages:
         if stage.order_index < min_order:
@@ -79,23 +80,34 @@ def _candidate(
         concept = concepts.get(stage.concept_id)
         if not concept:
             continue
-        accuracy = concept_accuracy(db, course.id, concept.code)
-        if accuracy is not None and accuracy >= 80:
+        state = states.get(concept.code) or {}
+        # 同一题只认第一条独立证据；BKT 的“已掌握”也要求至少两条不同独立证据。
+        if knowledge_tracing.mastered(state):
             continue
         if any(
-            (concept_accuracy(db, course.id, code) or 0) < 60
+            not knowledge_tracing.prerequisite_ready(states.get(code) or {})
             for code in prereq.get(concept.code, set())
         ):
             continue
         info = _stage_info(db, course.id, concept.code, ability.theta, items)
+        recent_errors = _recent_error_count(db, course.id, concept.code)
         priority = (
-            2
+            3
             if stage.status == "qa_focus"
-            else 1
+            else 2
             if stage.status == "needs_retest"
+            else 1
+            if recent_errors >= 1 and not knowledge_tracing.mastered(state)
             else 0
         )
-        key = (priority, info, -stage.order_index)
+        # 掌握度缺口 + 最近错题 + Elo 信息量联合排序；不把“没有证据”误判成 0 分：
+        # 没有证据时使用中性缺口 0.55，只有独立证据才按 1-p 计缺口。
+        evidence = int(state.get("evidence_count") or 0)
+        probability = float(state.get("probability") or knowledge_tracing.PRIOR)
+        gap = (1.0 - probability) if evidence else 0.55
+        confidence = float(state.get("confidence") or 0.0)
+        score = 1.5 * gap + 2.0 * info + 0.25 * confidence + 0.12 * min(3, recent_errors)
+        key = (priority, round(score, 4), -stage.order_index)
         if best is None or key > best["key"]:
             best = {
                 "key": key,
@@ -103,13 +115,34 @@ def _candidate(
                 "concept": concept,
                 "info": round(info, 3),
                 "priority": priority,
+                "recent_errors": recent_errors,
+                "mastery_probability": round(probability, 4),
+                "mastery_confidence": round(confidence, 3),
+                "mastery_evidence": evidence,
             }
     return best
 
 
+def _recent_error_count(db: Session, course_id: int, concept_code: str) -> int:
+    """近期的真实错误压力；辅助调度的补救优先级，不替代 BKT/证据账本。"""
+    rows = (
+        db.query(Attempt)
+        .join(Question, Attempt.question_id == Question.id)
+        .filter(
+            Attempt.course_id == course_id,
+            Question.concept_code == concept_code,
+            Attempt.correct.is_(False),
+        )
+        .order_by(Attempt.id.desc())
+        .limit(5)
+        .all()
+    )
+    return sum(1 for row in rows if not row.correct)
+
+
 def _backfill_stage(db: Session, course, stage: Stage, concept: Concept) -> None:
     """补上离线阶段缺少的 LLM 关卡内容/题目；已有模型内容则不重复调用。"""
-    if course.pack_id != "custom" or not llm.enabled() or concept is None:
+    if course.pack_id != "custom" or concept is None:
         return
     cards = _stage_cards(
         db.query(Card).filter_by(course_id=course.id).all(), stage.id
@@ -143,6 +176,7 @@ def _backfill_stage(db: Session, course, stage: Stage, concept: Concept) -> None
         for row in rows
     ]
     count = {"fast": 1, "steady": 2, "deep": 2}.get(course.mode, 2)
+    source_mode = getattr(course, "learning_mode", "source") != "assist"
     generation.author_stage(
         db,
         course,
@@ -151,7 +185,7 @@ def _backfill_stage(db: Session, course, stage: Stage, concept: Concept) -> None
         payloads,
         count,
         allow_questions=not has_questions,
-        allow_content=not authored,
+        allow_content=not authored and not source_mode and llm.enabled(),
     )
     cards_service.refresh_stage_estimate(db, stage, concept)
 
@@ -233,6 +267,7 @@ def select_next_stage(db: Session, course) -> dict:
         prereq,
         current_stage.order_index,
     )
+    mastery_fields: dict = {}
     if best is None:
         stage = current_stage
         concept = current_concept
@@ -244,14 +279,29 @@ def select_next_stage(db: Session, course) -> dict:
         concept = best["concept"]
         info = best["info"]
         reordered = stage.id != current_stage.id
+        probability = float(best.get("mastery_probability") or 0.0)
+        evidence = int(best.get("mastery_evidence") or 0)
+        mastery_fields = {
+            "mastery_probability": round(probability, 4),
+            "mastery_confidence": best.get("mastery_confidence", 0.0),
+            "mastery_evidence": evidence,
+            "recent_errors": best.get("recent_errors", 0),
+        }
+        state_suffix = (
+            f"BKT 掌握概率 {probability * 100:.0f}%（{evidence} 条独立证据）"
+            if evidence
+            else "该知识点还没有独立证据"
+        )
         if best["priority"]:
             reason = (
-                "先处理待复测/高频提问关卡；"
-                f"当前能力下信息量 {info}，先修条件已满足"
+                f"先处理待复测/高频提问关卡；{state_suffix}；"
+                f"当前能力下题目信息量 {info}，先修条件已满足"
             )
+            if best.get("recent_errors"):
+                reason += f"；近期错题 {best['recent_errors']} 次"
         else:
             reason = (
-                f"当前能力下这一关的题目信息量最大（{info}），且先修条件已满足"
+                f"{state_suffix}；当前能力下题目信息量最大（{info}），且先修条件已满足"
             )
         if reordered:
             future_stages = [
@@ -293,4 +343,5 @@ def select_next_stage(db: Session, course) -> dict:
         "reason": reason,
         "info": round(info, 3),
         "reordered": reordered,
+        **mastery_fields,
     }

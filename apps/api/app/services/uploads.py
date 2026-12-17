@@ -187,8 +187,47 @@ def _picture_shape(shape) -> bool:
         return False
 
 
+def _pptx_block_order(block: dict) -> tuple:
+    if block.get("role") == "note":
+        return (4, 0.0, 0.0)
+    bbox = block.get("bbox")
+    if isinstance(bbox, (list, tuple)) and len(bbox) == 4:
+        return (0, float(bbox[1]), float(bbox[0]))
+    return (2, 0.0, 0.0)
+
+
+def _finalize_pptx_slide(blocks: list[dict], start: int) -> None:
+    """同一页按阅读顺序排列；没有标题占位符时，从短的首行文本中保守识别标题。"""
+    slide_blocks = blocks[start:]
+    if not slide_blocks:
+        return
+    slide_blocks.sort(key=_pptx_block_order)
+    blocks[start:] = slide_blocks
+    if any(block.get("role") == "title" for block in slide_blocks):
+        return
+    candidates: list[tuple[float, int, int]] = []
+    for index, block in enumerate(slide_blocks):
+        if block.get("role") != "body":
+            continue
+        text = str(block.get("text") or "").strip()
+        if not (2 <= len(text) <= 60):
+            continue
+        if re.search(r"[。；;，,！？!?]$", text):
+            continue
+        if re.fullmatch(r"第\s*[0-9一二三四五六七八九十百]+\s*[章节]\s*", text):
+            continue
+        bbox = block.get("bbox")
+        top = float(bbox[1]) if isinstance(bbox, (list, tuple)) and len(bbox) == 4 else 99999.0
+        # 越靠上、越短、越不靠后的文本越像标题；没有把握时宁可不改。
+        candidates.append((top, len(text), index))
+    if not candidates:
+        return
+    _, _, index = min(candidates)
+    slide_blocks[index]["role"] = "title"
+
+
 def parse_pptx(path: Path) -> tuple[list[dict], dict, str]:
-    """PPTX：文本/表格/备注/图片 OCR；能定位的块带 bbox，不能定位的保持 None。"""
+    """PPTX：文本/表格/图表/备注/图片 OCR；能定位的块带 bbox，不能定位的保持 None。"""
     from pptx import Presentation
 
     prs = Presentation(str(path))
@@ -201,6 +240,7 @@ def parse_pptx(path: Path) -> tuple[list[dict], dict, str]:
 
     for index, slide in enumerate(prs.slides):
         page = index + 1
+        slide_start = len(blocks)
         for shape in _iter_shapes(slide.shapes):
             bbox = None
             if shape.left is not None and shape.top is not None:
@@ -232,6 +272,40 @@ def parse_pptx(path: Path) -> tuple[list[dict], dict, str]:
                 if text:
                     blocks.append(
                         {"page": page, "bbox": bbox, "text": text[:1500], "role": "table"}
+                    )
+            if getattr(shape, "has_chart", False):
+                chart_parts: list[str] = []
+                try:
+                    chart = shape.chart
+                    title = chart.chart_title
+                    if title and getattr(title, "has_text_frame", False):
+                        value = (title.text_frame.text or "").strip()
+                        if value:
+                            chart_parts.append(value)
+                    for plot in chart.plots:
+                        try:
+                            categories = [str(value) for value in plot.categories]
+                        except Exception:  # noqa: BLE001
+                            categories = []
+                        if categories:
+                            chart_parts.append("分类：" + "、".join(categories[:20]))
+                        names = [
+                            str(series.name).strip()
+                            for series in plot.series
+                            if str(series.name or "").strip()
+                        ]
+                        if names:
+                            chart_parts.append("系列：" + "、".join(names[:12]))
+                except Exception:  # noqa: BLE001
+                    chart_parts = []
+                if chart_parts:
+                    blocks.append(
+                        {
+                            "page": page,
+                            "bbox": bbox,
+                            "text": "\n".join(chart_parts)[:1500],
+                            "role": "chart",
+                        }
                     )
             if _picture_shape(shape):
                 image_count += 1
@@ -288,6 +362,7 @@ def parse_pptx(path: Path) -> tuple[list[dict], dict, str]:
                 )
         except Exception:  # noqa: BLE001
             pass
+        _finalize_pptx_slide(blocks, slide_start)
 
     meta = {
         "slides": len(prs.slides),
@@ -662,7 +737,9 @@ def _is_generic_concept_name(
     value = (name or "").strip()
     if not value or value.lower() in _GENERIC_CONCEPT_NAMES:
         return True
-    if generation.is_admin_concept_name(value):
+    if not generation.is_valid_concept_name(value, subject):
+        return True
+    if generation.is_admin_concept_name(value) or generation.is_low_information_text(value):
         return True
     if re.fullmatch(r"第\s*\d+\s*[章节]", value):
         return True
@@ -670,6 +747,10 @@ def _is_generic_concept_name(
         return True
     if subject and re.fullmatch(rf"{re.escape(subject.strip())}\s*\d{{1,2}}", value):
         return True
+    if subject:
+        compact = lambda text: re.sub(r"\s+", "", text or "").lower()
+        if compact(value) == compact(subject):
+            return True
     if display_name:
         base = Path(display_name).stem.strip()
         if base and value in {base, re.sub(r"\d+$", "", base)}:
@@ -677,8 +758,21 @@ def _is_generic_concept_name(
     return False
 
 
+def _is_admin_dominated_concept(concept: dict, blocks: list[dict]) -> bool:
+    slides = set(concept.get("slides") or [])
+    text = "\n".join(
+        str(block.get("text") or "")
+        for block in blocks
+        if block.get("page") in slides
+    )
+    return generation.is_admin_dominant_text(text) or generation.is_low_information_text(text)
+
+
 def _derive_candidate_concepts(
-    blocks: list[dict], suffix: str, display_name: str
+    blocks: list[dict],
+    suffix: str,
+    display_name: str,
+    subject: str | None = None,
 ) -> list[dict]:
     """从一个新资料里抽候选概念（LLM 可用时优先，离线按标题降级）。"""
     pdf_single = None
@@ -706,7 +800,7 @@ def _derive_candidate_concepts(
                 b["text"] for b in blocks if b.get("page") in concept["slides"]
             )
             sections.append({"name": concept["name"], "body": body})
-        smarter = generation.generate_concepts(sections)
+        smarter = generation.generate_concepts(sections, subject=subject)
         if smarter:
             by_name = {c["name"]: c for c in derived}
             reshaped = []
@@ -732,14 +826,21 @@ def _derive_candidate_concepts(
         elif pdf_single is not None:
             derived = pdf_single
     if derived:
-        meaningful = [c for c in derived if not _is_generic_concept_name(c["name"], display_name)]
+        def is_generic(concept: dict) -> bool:
+            return _is_generic_concept_name(
+                concept["name"], display_name, subject
+            ) or _is_admin_dominated_concept(concept, blocks)
+
+        meaningful = [c for c in derived if not is_generic(c)]
         generic_slides = [
             slide
             for concept in derived
-            if _is_generic_concept_name(concept["name"], display_name)
+            if is_generic(concept)
             for slide in concept["slides"]
         ]
         if not meaningful:
+            if derived and all(_is_admin_dominated_concept(c, blocks) for c in derived):
+                return []
             derived = [
                 {
                     "code": "m1",
@@ -783,7 +884,7 @@ def _augment_structure(
     )
     if not existing or not blocks or suffix not in STRUCTURE_SUFFIXES:
         return existing, [], {}, []
-    candidates = _derive_candidate_concepts(blocks, suffix, display_name)
+    candidates = _derive_candidate_concepts(blocks, suffix, display_name, course.subject)
     if not candidates:
         return existing, [], {}, []
 
@@ -929,7 +1030,9 @@ def _derive_structure(
             for c in derived:
                 body = " ".join(b["text"] for b in blocks if b.get("page") in c["slides"])
                 sections.append({"name": c["name"], "body": body})
-            smarter = generation.generate_concepts(sections)
+            smarter = generation.generate_concepts(
+                sections, subject=course.subject
+            )
             if smarter:
                 by_name = {c["name"]: c for c in derived}
                 reshaped = []
@@ -954,18 +1057,21 @@ def _derive_structure(
                     derived = reshaped
             elif pdf_single is not None:
                 derived = pdf_single
-        meaningful = [
-            c
-            for c in derived
-            if not _is_generic_concept_name(c["name"], subject=course.subject)
-        ]
+        def is_generic(concept: dict) -> bool:
+            return _is_generic_concept_name(
+                concept["name"], subject=course.subject
+            ) or _is_admin_dominated_concept(concept, blocks)
+
+        meaningful = [c for c in derived if not is_generic(c)]
         generic_slides = [
             slide
             for concept in derived
-            if _is_generic_concept_name(concept["name"], subject=course.subject)
+            if is_generic(concept)
             for slide in concept["slides"]
         ]
         if not meaningful:
+            if derived and all(_is_admin_dominated_concept(c, blocks) for c in derived):
+                return [], concepts_created, [], concept_map
             derived = [
                 {
                     "code": "m1",
@@ -1499,7 +1605,7 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes, *, p
                         for e in rows[:3]
                     ]
                     lecture.payload = payload
-            if llm.enabled():
+            if llm.enabled() and getattr(course, "learning_mode", "source") != "source":
                 from .agents.concept_team import run_concept_team
 
                 if progress:
@@ -1518,6 +1624,33 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes, *, p
                 question_total += result["questions"]
                 if result["authored"]:
                     stage_authored += 1
+                if not result["questions"]:
+                    fallback = generation.author_stage(
+                        db,
+                        course,
+                        stage,
+                        concept,
+                        ev_payload,
+                        per_concept,
+                        allow_content=False,
+                    )
+                    rule_total = fallback["questions"]
+                    question_total += rule_total
+                    if rule_total:
+                        result["questions"] = rule_total
+            else:
+                if progress:
+                    progress("compile_material", f"正在为知识点《{concept.name}》生成资料练习")
+                result = generation.author_stage(
+                    db,
+                    course,
+                    stage,
+                    concept,
+                    ev_payload,
+                    per_concept,
+                    allow_content=False,
+                )
+                question_total += result["questions"]
             cards_service.refresh_stage_estimate(db, stage, concept)
             if progress:
                 progress("material_stage_ready", f"《{concept.name}》已准备好", {"stage_id": stage.id})
@@ -1603,6 +1736,33 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes, *, p
         "incremental": incremental,
         "deduplicated": False,
     }
+
+
+def ingest_text(
+    db: Session,
+    course_id: int,
+    title: str,
+    text: str,
+    *,
+    progress=None,
+    batch: bool = False,
+) -> dict:
+    """把直接输入的文字资料当作虚拟 txt 文件，复用完整的证据化/知识点链路。"""
+    value = (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not value:
+        raise ValueError("文字资料为空")
+    if len(value) > 200_000:
+        raise ValueError("文字资料太长（最多 200,000 字）")
+    name = re.sub(r'[\\/:*?"<>|\r\n]+', " ", title or "").strip(" .")
+    name = name[:60] or "文字资料"
+    return ingest_file(
+        db,
+        course_id,
+        f"{name}.txt",
+        value.encode("utf-8"),
+        progress=progress,
+        batch=batch,
+    )
 
 
 def ingest_pdf(db: Session, course_id: int, filename: str, payload: bytes) -> dict:

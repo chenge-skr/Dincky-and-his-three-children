@@ -8,7 +8,6 @@ from ..models.entities import (
     AgentArtifact,
     AgentTask,
     BuildJob,
-    DebateSession,
     Evidence,
     GapEvent,
     Message,
@@ -83,7 +82,6 @@ def snapshot(db: Session) -> dict:
             "with_citations": with_citations,
             "with_repair_log": with_repair_log,
         },
-        "debates": db.query(DebateSession).count(),
         "agents": {
             "tasks": len(agent_tasks),
             "by_status": agent_status,

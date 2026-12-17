@@ -20,35 +20,13 @@ from ..models.entities import (
 from ..schemas import EventIn, EventOut
 from ..services.cards import card_to_dict, question_help
 from ..services.catalog import course_dimensions
-from ..services import calibration
+from ..services.generation import is_admin_content_text, is_low_information_text
+from ..services import calibration, feedback, knowledge_tracing
 from ..services.progress import add_activity, payload as today_payload, today_row
 from ..services.reviews import schedule_after_attempt
 from ..services.scoring import consecutive_wrong, mastery_for, record_attempt
 
 router = APIRouter()
-
-REMEDIES = {
-    "confuse_conditional_with_joint": {
-        "title": "先分清条件概率与联合概率",
-        "text": "P(B|A) 是“在 A 已发生的前提下 B 发生”，P(A∩B) 是“两者同时发生”。前者是比值，后者是乘积的结果。",
-        "target": "cond_prob",
-    },
-    "add_instead_of_multiply": {
-        "title": "沿分支相乘，而不是相加",
-        "text": "在树状图上，从根走到某个叶子要经过若干分支，概率是各分支条件概率相乘；只有互斥分支合并时才相加。",
-        "target": "cond_prob",
-    },
-    "only_one_branch": {
-        "title": "漏掉一条到达 B 的路径",
-        "text": "全概率要把所有互斥且覆盖的路径都算上。先数清有几条分支能到 B，再逐条相乘后相加。",
-        "target": "total_prob",
-    },
-    "numerator_only": {
-        "title": "贝叶斯要除以分母",
-        "text": "P(A|B) = P(B|A)P(A) / P(B)。分子只是一条路径，分母是全部路径之和。",
-        "target": "bayes",
-    },
-}
 
 HELP_TITLES = {1: "一点提示", 2: "分步引导", 3: "完整讲解"}
 
@@ -159,6 +137,8 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
         db, course_id, question, body.selected, effective_help
     )
     ability_update = calibration.update(db, course_id, question, correct)
+    knowledge = knowledge_tracing.concept_state(db, course_id, question.concept_code)
+    error_cause_label = feedback.cause_label(cause)
     schedule_after_attempt(db, course, question, correct)
     state.pending_help_level = 0
 
@@ -173,25 +153,9 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
         )
         remedy = None
         if selected_option and not selected_option.get("correct"):
-            remedy_text = str(selected_option.get("remedy") or "").strip()
-            if remedy_text:
-                remedy = {
-                    "title": str(
-                        selected_option.get("remedy_title") or "针对这道题的纠错"
-                    ).strip()
-                    or "针对这道题的纠错",
-                    "text": remedy_text,
-                    "target": question.concept_code,
-                }
-            else:
-                remedy = REMEDIES.get(
-                    cause or "",
-                    {
-                        "title": "再检查一遍",
-                        "text": "对照题干和本关讲义，重新梳理已知条件、目标以及对应的关键步骤，再试一次。",
-                        "target": question.concept_code,
-                    },
-                )
+            remedy = feedback.build_remedy(
+                db, course_id, question, selected_option, cause
+            )
         day_row = add_activity(db, course_id)
         _remember_event(db, course_id, body)
         db.commit()
@@ -200,10 +164,12 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
             correct=correct,
             correct_option_id=correct_option_id,
             error_cause=cause,
+            error_cause_label=error_cause_label,
             remedy=remedy,
             mastery=mastery,
             independent=effective_help == 0,
             today=today_payload(course, day_row),
+            knowledge=knowledge,
         )
     current = (
         db.query(Card)
@@ -217,6 +183,7 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
     descent = None
     prerequisite = None
     base = current.order_index if current else state.cursor
+    retest_of = str((current.payload or {}).get("retest_of") or "") if current else ""
     selected_option = next(
         (
             option
@@ -225,18 +192,6 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
         ),
         None,
     )
-    generated_remedy = None
-    if selected_option and not selected_option.get("correct"):
-        remedy_text = str(selected_option.get("remedy") or "").strip()
-        if remedy_text:
-            generated_remedy = {
-                "title": str(
-                    selected_option.get("remedy_title") or "针对这道题的纠错"
-                ).strip()
-                or "针对这道题的纠错",
-                "text": remedy_text,
-                "target": question.concept_code,
-            }
 
     if not correct:
         wrong_rounds = consecutive_wrong(db, course_id, question.concept_code)
@@ -272,8 +227,17 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
                 )
                 if lecture:
                     lecture_text = (lecture.payload or {}).get("text", "")
+            if lecture_text and (
+                is_admin_content_text(lecture_text)
+                or is_low_information_text(lecture_text)
+            ):
+                lecture_text = ""
             title = f"建议先补：{pre_concept.name if pre_concept else prereq_edge.src}"
-            text = lecture_text or "先回到更小的知识点，把定义和最基础的用法过一遍，再回来做这道题。"
+            text = (
+                lecture_text
+                or f"先回到「{pre_concept.name if pre_concept else prereq_edge.src}」这个前置知识点，"
+                "把定义和最基础的用法过一遍，再回来做这道题。"
+            )
             c1 = Card(
                 course_id=course_id,
                 stage_id=current.stage_id if current else 1,
@@ -297,6 +261,9 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
                     "question_code": question.code,
                     "concept": question.concept_code,
                     "needs_retest": True,
+                    "retest_of": question.code,
+                    "retest_cause": cause,
+                    "retest_cause_label": error_cause_label,
                 },
             )
             db.add(c2)
@@ -309,13 +276,8 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
                 "title": title,
             }
         else:
-            remedy = generated_remedy or REMEDIES.get(
-                cause or "",
-                {
-                    "title": "再检查一遍",
-                    "text": "对照题干和本关讲义，重新梳理已知条件、目标以及对应的关键步骤，再试一次。",
-                    "target": question.concept_code,
-                },
+            remedy = feedback.build_remedy(
+                db, course_id, question, selected_option, cause
             )
             if wrong_rounds == 1:
                 target = remedy.get("target") or question.concept_code
@@ -344,6 +306,9 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
                     "title": remedy["title"],
                     "text": remedy["text"],
                     "concept": remedy["target"],
+                    "cause": remedy.get("cause"),
+                    "cause_label": remedy.get("cause_label"),
+                    "citations": remedy.get("citations") or [],
                 },
             )
             db.add(c1)
@@ -351,7 +316,12 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
 
             theta_now = calibration.ensure_ability(db, course_id).theta
             alt = calibration.pick_question(
-                db, course_id, question.concept_code, question.id, theta_now
+                db,
+                course_id,
+                question.concept_code,
+                question.id,
+                theta_now,
+                cause=cause,
             )
             if alt:
                 c2 = Card(
@@ -363,6 +333,8 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
                         "question_code": alt.code,
                         "concept": alt.concept_code,
                         "retest_of": question.code,
+                        "retest_cause": cause,
+                        "retest_cause_label": error_cause_label,
                     },
                 )
                 db.add(c2)
@@ -376,6 +348,8 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
             if stage and stage.status in {"needs_retest", "qa_focus"}:
                 stage.status = "ready"
         state.cursor = base + 1
+
+    retest = {"of": retest_of, "passed": bool(correct)} if retest_of else None
 
     # Coach 只提出学习动作；判分、账本和卡片写入仍由确定性服务掌控。
     job = (
@@ -406,6 +380,8 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
                 "concept_code": question.concept_code,
                 "help_level": effective_help,
                 "remedy": remedy,
+                "knowledge": knowledge,
+                "retest": retest,
             },
             scope=f"concept:{question.concept_code}",
             priority=88,
@@ -434,6 +410,7 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
         correct=correct,
         correct_option_id=correct_option_id,
         error_cause=cause,
+        error_cause_label=error_cause_label,
         remedy=remedy,
         inserted=[card_to_dict(db, c) for c in inserted],
         next_card=card_to_dict(db, nxt) if nxt else None,
@@ -443,4 +420,6 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
         prerequisite=prerequisite,
         today=today_payload(course, day_row),
         ability=ability_update,
+        knowledge=knowledge,
+        retest=retest,
     )

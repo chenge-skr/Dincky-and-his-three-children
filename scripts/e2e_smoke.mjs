@@ -137,25 +137,16 @@ try {
     const find = (title) => sections.find((section) =>
       [...section.querySelectorAll("h2")].some((h) => h.textContent.trim() === title)
     );
-    const coverage = find("覆盖情况");
     const materials = find("我的资料");
-    const coverageBody = coverage ? coverage.querySelector('[class*="overflow-y-auto"]') : null;
-    const coverageStyle = coverageBody ? getComputedStyle(coverageBody) : null;
-    const cr = coverage ? coverage.getBoundingClientRect() : null;
-    const mr = materials ? materials.getBoundingClientRect() : null;
     return {
       title: document.querySelector("h1")?.textContent?.trim(),
       hasOverview: Boolean(main),
-      hasCoverage: Boolean(coverage),
+      hasCoverage: Boolean(find("覆盖情况")),
       hasMaterials: Boolean(materials),
-      bottomDelta: cr && mr ? Math.round(Math.abs(cr.bottom - mr.bottom)) : null,
-      // 课程内容多少会影响是否真的出现滚动条；这里检查"是否具备可滚动容器"，不把内容数量当作布局 bug。
-      coverageScrollable: Boolean(
-        coverageBody && coverageStyle && /auto|scroll/.test(coverageStyle.overflowY),
-      ),
       hasQaCard: Boolean(find("课内问答")),
       hasTermsCard: Boolean(find("双语术语本")),
-      hasCollapseKey: coverage ? coverage.textContent.includes("收起") : false,
+      hasCollapseKey: main ? main.textContent.includes("收起") : false,
+      hasLockedStage: main ? main.textContent.includes("未解锁") : false,
     };
   })()`);
 
@@ -165,20 +156,22 @@ try {
   );
   await navigate(`${base}/courses/${courseId}/report`);
   const report = await evaluate(
-    `({ heading: document.querySelector("h1")?.textContent?.trim(), body: document.body.innerText.slice(0, 400) })`,
+    `({ heading: document.querySelector("h1")?.textContent?.trim(), body: document.body.innerText })`,
   );
 
   const checks = {
     overviewLoaded: overview.title === "汇编语言" || Boolean(overview.title),
-    coveragePresent: overview.hasCoverage,
+    noCoverage: !overview.hasCoverage,
     materialsPresent: overview.hasMaterials,
-    bottomAligned: overview.bottomDelta !== null && overview.bottomDelta <= 4,
-    coverageScrollable: overview.coverageScrollable,
     noQaCard: !overview.hasQaCard,
     noTermsCard: !overview.hasTermsCard,
     noCollapseKey: !overview.hasCollapseKey,
+    noLockedStage: !overview.hasLockedStage,
     reviewsPage: reviews.heading === "复习队列",
-    reportPage: report.body.includes("结课验收"),
+    reportPage:
+      report.body.includes("结课验收") &&
+      report.body.includes("能力雷达") &&
+      report.body.includes("最近 7 天学习"),
   };
   console.log(JSON.stringify({ courseId, overview, reviews, report, checks }, null, 2));
   if (Object.values(checks).some((value) => !value)) {

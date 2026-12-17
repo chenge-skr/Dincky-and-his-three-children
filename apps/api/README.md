@@ -80,12 +80,11 @@ OFFLINE_MODE=1
 | GET | `/courses/{id}/plan` | 范围、预算、缺口 |
 | GET | `/courses/{id}/build` | 建课步骤、首关与后台任务状态 |
 | POST | `/courses/{id}/build/retry` | 重试失败的检索建课任务 |
-| GET | `/courses/{id}/stages` | 关卡状态与进度 |
+| GET | `/courses/{id}/stages` | 关卡状态与进度（不锁定，可自由进入） |
+| POST | `/courses/{id}/stages/{stage_id}/select` | 切换到指定关卡 |
 | GET | `/courses/{id}/current` | 下一张卡（题目会带题干与选项） |
 | POST | `/courses/{id}/events` | `answer` / `help` / `skip` |
-| GET | `/courses/{id}/coverage` | 覆盖矩阵 |
-| POST | `/courses/{id}/coverage/{code}/swap` | 本地换源补缺口 |
-| GET | `/courses/{id}/mastery` | 能力雷达 |
+| GET | `/courses/{id}/mastery` | 能力维度与证据 |
 | GET | `/courses/{id}/concepts` | 知识点列表 |
 | GET | `/courses/{id}/evidences` | 证据列表（带 page/bbox/locator） |
 | GET | `/courses/{id}/traces` | 多智能体构建轨迹 |
@@ -101,10 +100,6 @@ OFFLINE_MODE=1
 | GET | `/courses/{id}/videos/{rid}/frames/{generation}/{filename}` | 可核对的真实帧图 |
 | POST | `/courses/{id}/resources/upload` | 上传 PDF，解析并匹配知识点 |
 | GET | `/courses/{id}/resources` | 已上传资料列表 |
-| GET | `/courses/{id}/questions` | 题目列表 |
-| POST | `/courses/{id}/debates` | 规则裁判辩论 |
-| POST | `/courses/{id}/derivations` | SymPy 推导批改 |
-| GET | `/courses/{id}/calibration` | Elo 校准与选题建议 |
 | GET/POST | `/courses/{id}/messages` | 课内问答（拒答/缺口） |
 | POST | `/courses/{id}/shares` | 只读分享 |
 

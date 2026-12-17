@@ -43,6 +43,35 @@ _MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 _MD_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+_TEXT_HEADING = re.compile(
+    r"^(?:"
+    r"第\s*[0-9一二三四五六七八九十百]+\s*[章节讲部分]\s*.*|"
+    r"(?:Chapter|Lecture|Part)\s+\d+\b.*|"
+    r"[一二三四五六七八九十]+\s*[、.．]\s*\S.*|"
+    r"[（(][一二三四五六七八九十0-9]+[）)]\s*\S.*|"
+    r"\d+(?:\.\d+){0,2}\s*[、.．)]\s*\S.*|"
+    r"\d+(?:\.\d+)+\s+\S.*"
+    r")$",
+    re.I,
+)
+
+
+def _text_heading(line: str) -> tuple[str, int] | None:
+    """识别直接输入文字里的 Markdown / 第X章 / 1.1 标题，供知识点切分使用。"""
+    markdown = _MD_HEADING.match(line)
+    if markdown:
+        title = _strip_markdown_inline(markdown.group(2))
+        if title:
+            return title, len(markdown.group(1))
+    stripped = (line or "").strip()
+    if not stripped or len(stripped) > 48:
+        return None
+    if re.search(r"[。；，,！？!?]", stripped):
+        return None
+    if not _TEXT_HEADING.match(stripped):
+        return None
+    # “第1章”单独一行可以当标题，不能把“第1章 绪论”后面的正文粘在一起。
+    return stripped[:120], 1
 
 
 def _read_text(path: Path) -> str:
@@ -249,19 +278,114 @@ def parse_markdown(path: Path, display_name: str | None = None) -> tuple[list[di
 
 def parse_text(path: Path, display_name: str | None = None) -> tuple[list[dict], dict, str]:
     text = _read_text(path).replace("\r\n", "\n").replace("\r", "\n")
-    paragraphs = [part.strip() for part in re.split(r"\n\s*\n+", text) if part.strip()]
+    lines = text.splitlines()
     blocks: list[dict] = []
-    for index, paragraph in enumerate(paragraphs, 1):
+    section = 1
+    heading_count = 0
+    current_heading = ""
+    paragraph: list[str] = []
+    paragraph_line = 1
+    in_code = False
+    code_lines: list[str] = []
+
+    def flush_paragraph() -> None:
+        nonlocal paragraph
+        if not paragraph:
+            return
+        value = "\n".join(paragraph).strip()
+        paragraph = []
+        if value:
+            blocks.extend(
+                make_blocks(
+                    section,
+                    value,
+                    "body",
+                    {
+                        "kind": "text",
+                        "section": section,
+                        "line": paragraph_line,
+                        "heading": current_heading,
+                    },
+                )
+            )
+
+    for line_no, line in enumerate(lines, 1):
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            flush_paragraph()
+            if in_code and code_lines:
+                blocks.extend(
+                    make_blocks(
+                        section,
+                        "\n".join(code_lines),
+                        "body",
+                        {
+                            "kind": "text",
+                            "section": section,
+                            "line": line_no,
+                            "heading": current_heading,
+                            "code": True,
+                        },
+                    )
+                )
+                code_lines = []
+            in_code = not in_code
+            continue
+        if in_code:
+            code_lines.append(line.rstrip())
+            continue
+        heading = _text_heading(line)
+        if heading:
+            flush_paragraph()
+            if blocks:
+                section += 1
+            title, level = heading
+            heading_count += 1
+            current_heading = title
+            blocks.extend(
+                make_blocks(
+                    section,
+                    title,
+                    "title",
+                    {
+                        "kind": "text",
+                        "section": section,
+                        "line": line_no,
+                        "heading": title,
+                        "level": level,
+                    },
+                )
+            )
+            continue
+        if not stripped:
+            flush_paragraph()
+            continue
+        if not paragraph:
+            paragraph_line = line_no
+        paragraph.append(line.rstrip())
+    flush_paragraph()
+    if in_code and code_lines:
         blocks.extend(
             make_blocks(
-                1,
-                paragraph,
+                section,
+                "\n".join(code_lines),
                 "body",
-                {"kind": "text", "section": 1, "paragraph": index},
+                {
+                    "kind": "text",
+                    "section": section,
+                    "line": len(lines),
+                    "heading": current_heading,
+                    "code": True,
+                },
             )
         )
     blocks = _add_fallback_title(blocks, path, display_name=display_name, kind="text")
-    return blocks[:MAX_DOC_BLOCKS], {"pages": 0, "sections": 1}, "text"
+    meta = {
+        "pages": 0,
+        "sections": max(section, 1),
+        "headings": heading_count,
+    }
+    return blocks[:MAX_DOC_BLOCKS], meta, "text"
 
 
 def _docx_heading_level(style_name: str) -> int:

@@ -21,19 +21,25 @@ export default function LearningTutor({ courseId, card, concept, assessment, mob
   const [status, setStatus] = useState("");
   const [pendingQuestion, setPendingQuestion] = useState("");
   const [lastReply, setLastReply] = useState<QaResponse | null>(null);
+  const [aiMode, setAiMode] = useState(false);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const log = useRef<HTMLDivElement>(null);
   const messages = useQuery({ queryKey: ["messages", courseId], queryFn: () => api.messages(courseId) });
+  const health = useQuery({ queryKey: ["health-config"], queryFn: () => api.healthConfig(), staleTime: 60000 });
+  const aiAvailable = Boolean(health.data?.deepseek_enabled);
+
+  useEffect(() => {
+    if (!aiAvailable && aiMode) setAiMode(false);
+  }, [aiAvailable, aiMode]);
 
   const send = useMutation({
-    mutationFn: (input: { question: string; card_id: number; help_level?: number }) => api.askLearning(courseId, input, setStatus),
+    mutationFn: (input: { question: string; card_id: number; help_level?: number; explain?: boolean }) => api.askLearning(courseId, input, setStatus),
     onSuccess: async (result) => {
       setLastReply(result);
       setText("");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["messages", courseId] }),
-        queryClient.invalidateQueries({ queryKey: ["coverage", courseId] }),
         queryClient.invalidateQueries({ queryKey: ["stages", courseId] }),
       ]);
     },
@@ -48,9 +54,9 @@ export default function LearningTutor({ courseId, card, concept, assessment, mob
     if (!question.trim() || send.isPending || !online || disabled) return;
     setLastReply(null);
     setPendingQuestion(question.trim());
-    setStatus("正在理解你的问题…");
+    setStatus(aiMode ? "正在检索资料并准备 AI 解读…" : "正在检索资料原文…");
     onBusy(true);
-    send.mutate({ question: question.trim(), card_id: card.id, help_level: helpLevel });
+    send.mutate({ question: question.trim(), card_id: card.id, help_level: helpLevel, explain: aiMode });
   };
 
   useEffect(() => {
@@ -62,7 +68,7 @@ export default function LearningTutor({ courseId, card, concept, assessment, mob
   const visible: MessageItem[] = [...history];
   if (lastReply && !received) {
     visible.push({ id: -2, role: "user", content: lastReply.question, meta: {}, created_at: "" });
-    visible.push({ id: -1, role: "assistant", content: lastReply.answer, meta: { declined: lastReply.declined, citations: lastReply.citations, help_level: lastReply.help_level }, created_at: "" });
+    visible.push({ id: -1, role: "assistant", content: lastReply.answer, meta: { declined: lastReply.declined, citations: lastReply.citations, help_level: lastReply.help_level, mode: lastReply.mode, explain_requested: lastReply.explain ?? false }, created_at: "" });
   }
 
   const suggestions = assessment
@@ -78,6 +84,28 @@ export default function LearningTutor({ courseId, card, concept, assessment, mob
             <h2 className="font-semibold text-slate-900">学习助教</h2>
           </div>
           <p className="mt-2 truncate text-xs text-slate-500" title={concept ?? "当前卡片"}>正在学习 · {concept ?? "当前卡片"}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setAiMode(false)}
+              className={`rounded-full px-2 py-0.5 text-[10px] ${!aiMode ? "bg-slate-900 text-white" : "border border-slate-200 text-slate-500"}`}
+            >
+              资料原文
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiMode(true)}
+              disabled={!aiAvailable}
+              title={aiAvailable ? "AI 只读取检索到的证据并核验引用" : "未配置或未启用模型"}
+              className={`rounded-full px-2 py-0.5 text-[10px] disabled:opacity-40 ${aiMode ? "bg-slate-900 text-white" : "border border-slate-200 text-slate-500"}`}
+            >
+              AI 解读
+            </button>
+            {!aiAvailable && <span className="text-[10px] text-slate-400">仅资料模式</span>}
+          </div>
+          <p className="mt-1 text-[10px] leading-4 text-slate-400">
+            资料原文：直接给证据原句；AI 解读：基于同一批证据解释，引用必须核验
+          </p>
         </div>
         <button type="button" onClick={onClose} className="rounded-lg px-3 py-1 text-sm text-slate-500 hover:bg-slate-100 xl:hidden" aria-label="收起学习助教">收起</button>
       </header>
@@ -99,7 +127,7 @@ export default function LearningTutor({ courseId, card, concept, assessment, mob
               {!!citations.length && <div className="mt-2 flex flex-wrap gap-1">
                 {citations.map((citation, index) => <button key={`${citation.evidence_id}-${index}`} onClick={() => navigate(`/courses/${courseId}/evidence/${citation.evidence_id}`)} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-blue-700">[{index + 1}] {citation.page != null ? `第 ${citation.page} 页` : citation.t_start != null ? `${Math.round(citation.t_start / 1000)} 秒` : "查看依据"}</button>)}
               </div>}
-              {!user && message.meta?.mode === "preset" && <p className="mt-1 text-[10px] text-slate-400">资料摘录 / 课程提示</p>}
+              {!user && !message.meta?.declined && <p className="mt-1 text-[10px] text-slate-400">{message.meta?.mode === "model" ? "AI 解读 · 引用已核验" : message.meta?.explain_requested ? "AI 解读未通过引用核验，已回退资料原文" : "资料原文 / 课程提示"}</p>}
             </div>
           </div>;
         })}

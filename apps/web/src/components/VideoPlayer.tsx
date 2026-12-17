@@ -41,7 +41,10 @@ export default function VideoPlayer({
   const [t, setT] = useState(startMs);
   const [playing, setPlaying] = useState(false);
   const [question, setQuestion] = useState("");
+  const [aiMode, setAiMode] = useState(false);
   const [answer, setAnswer] = useState<AskVideoResponse | null>(null);
+  const health = useQuery({ queryKey: ["health-config"], queryFn: () => api.healthConfig(), staleTime: 60000 });
+  const aiAvailable = Boolean(health.data?.deepseek_enabled);
   const [pausedAt, setPausedAt] = useState<number | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [box, setBox] = useState<number[] | null>(null);
@@ -90,6 +93,7 @@ export default function VideoPlayer({
         resource_id: resourceId,
         t_ms: Math.round(pausedAt ?? t),
         question: question.trim(),
+        explain: aiMode,
         ...(box ? { bbox: box } : {}),
       }),
     onSuccess: (res) => setAnswer(res),
@@ -268,6 +272,25 @@ export default function VideoPlayer({
             placeholder="问这一帧：为什么这两项要加？"
             className="w-full resize-none text-sm outline-none"
           />
+          <div className="mt-2 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setAiMode(false)}
+              className={`rounded-full px-2 py-0.5 text-[10px] ${!aiMode ? "bg-slate-900 text-white" : "border border-slate-200 text-slate-500"}`}
+            >
+              资料原文
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiMode(true)}
+              disabled={!aiAvailable}
+              title={aiAvailable ? "AI 只读取检索到的视频证据并核验引用" : "未配置或未启用模型"}
+              className={`rounded-full px-2 py-0.5 text-[10px] disabled:opacity-40 ${aiMode ? "bg-slate-900 text-white" : "border border-slate-200 text-slate-500"}`}
+            >
+              AI 解读
+            </button>
+            {!aiAvailable && <span className="text-[10px] text-slate-400">仅资料模式</span>}
+          </div>
           <button
             disabled={!question.trim() || ask.isPending}
             onClick={() => ask.mutate()}
@@ -289,7 +312,7 @@ export default function VideoPlayer({
               {answer.declined ? "证据不足，已拒答" : `依据 ${answer.citations.length} 条证据`}
             </span>
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500">
-              {answer.mode === "model" ? "模型回答" : "离线演示回答"}
+              {answer.mode === "model" ? "AI 解读 · 引用已核验" : "资料原文"}
             </span>
           </div>
           <p className="mt-2 whitespace-pre-wrap text-[13px] leading-6 text-slate-700">

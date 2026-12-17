@@ -97,3 +97,24 @@ button {
   font-family: inherit;
 }
 
+@media print {
+  body {
+    background: #fff !important;
+  }
+
+  aside,
+  .report-actions {
+    display: none !important;
+  }
+
+  .report-page {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  .report-page header,
+  .report-page section {
+    break-inside: avoid;
+  }
+}
+

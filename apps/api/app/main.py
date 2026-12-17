@@ -9,11 +9,8 @@ from .core.db import Base, SessionLocal, engine
 from .core.migrations import run_migrations
 from .models import entities  # noqa: F401  建表前先注册模型
 from .routers import (
-    calibration,
     catalog,
     courses,
-    debates,
-    derivations,
     events,
     health,
     intake,
@@ -53,9 +50,6 @@ app.include_router(courses.router, prefix="/courses", tags=["courses"])
 app.include_router(events.router, tags=["events"])
 app.include_router(videos.router, tags=["videos"])
 app.include_router(uploads.router, tags=["resources"])
-app.include_router(debates.router, tags=["debates"])
-app.include_router(derivations.router, tags=["derivations"])
-app.include_router(calibration.router, tags=["calibration"])
 app.include_router(qa.router, tags=["qa"])
 app.include_router(catalog.router, tags=["packs"])
 app.include_router(sharing.router, tags=["sharing"])

@@ -40,7 +40,7 @@ from ..models.entities import (
     StudyState,
     SubtitleCue,
 )
-from . import search as search_service, terms as terms_service
+from . import search as search_service
 
 UPLOAD_DIR = DATA_DIR / "uploads"
 
@@ -105,5 +105,4 @@ def delete_course(db: Session, course_id: int) -> bool:
             files_deleted = False
     # 搜索提供方缓存是进程级 LRU；删除主题时一并清掉，避免残留旧主题检索结果。
     search_service.clear_cache()
-    terms_service.clear_course_cache(course_id)
     return files_deleted

@@ -2,14 +2,8 @@ import type {
   AskVideoResponse,
   AgentGraphInfo,
   BuildInfo,
-  Calibration,
-  Debate,
-  CleanupPreview,
   DiffItem,
-  DraftsInfo,
-  DerivationResult,
   Course,
-  Coverage,
   Cue,
   Current,
   DeleteCourseResult,
@@ -23,7 +17,7 @@ import type {
   PackInfo,
   Mode,
   Plan,
-  QuestionBrief,
+  Provenance,
   QaResponse,
   ShareDoc,
   ResourceItem,
@@ -31,8 +25,6 @@ import type {
   Reviews,
   StageSummary,
   Stages,
-  SwapResult,
-  TermsResponse,
   TraceItem,
   TodayInfo,
   UploadResult,
@@ -58,6 +50,7 @@ export const api = {
     subject: string;
     goal_type: string;
     mode: Mode;
+    learning_mode?: "source" | "assist";
     deadline_days: number;
     daily_minutes: number;
     async_build?: boolean;
@@ -73,6 +66,13 @@ export const api = {
     }),
 
   course: (id: number) => request<Course>(`/courses/${id}`),
+  setLearningMode: (id: number, learning_mode: "source" | "assist") =>
+    request<Course>(`/courses/${id}/learning-mode`, {
+      method: "PATCH",
+      body: JSON.stringify({ learning_mode }),
+    }),
+  healthConfig: () => request<{ deepseek_enabled: boolean; offline_mode: boolean }>("/health/config"),
+  provenance: (id: number) => request<Provenance>(`/courses/${id}/provenance`),
   goal: (id: number) => request<GoalInfo>(`/courses/${id}/goal`),
   deleteCourse: (id: number) =>
     request<DeleteCourseResult>(`/courses/${id}`, { method: "DELETE" }),
@@ -83,11 +83,16 @@ export const api = {
     request<BuildInfo>(`/courses/${id}/build/retry`, { method: "POST" }),
   plan: (id: number) => request<Plan>(`/courses/${id}/plan`),
   stages: (id: number) => request<Stages>(`/courses/${id}/stages`),
-  coverage: (id: number) => request<Coverage>(`/courses/${id}/coverage`),
+
   mastery: (id: number) => request<Mastery>(`/courses/${id}/mastery`),
   current: (id: number) => request<Current>(`/courses/${id}/current`),
+  backCard: (id: number) => request<Current>(`/courses/${id}/back`, { method: "POST" }),
   selectNextStage: (id: number) =>
     request<NextStageResult>(`/courses/${id}/next-stage/select`, { method: "POST" }),
+  enterStage: (courseId: number, stageId: number) =>
+    request<NextStageResult>(`/courses/${courseId}/stages/${stageId}/select`, {
+      method: "POST",
+    }),
   summary: (id: number, stageId: number) =>
     request<StageSummary>(`/courses/${id}/stages/${stageId}/summary`),
 
@@ -122,7 +127,7 @@ export const api = {
   cues: (resourceId: number) =>
     request<{ cues: Cue[]; duration_ms: number | null }>(`/videos/${resourceId}/cues`),
 
-  askVideo: (courseId: number, body: { resource_id: number; t_ms: number; question: string; bbox?: number[] }) =>
+  askVideo: (courseId: number, body: { resource_id: number; t_ms: number; question: string; bbox?: number[]; explain?: boolean }) =>
     request<AskVideoResponse>(`/courses/${courseId}/videos/ask`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -131,42 +136,12 @@ export const api = {
   resources: (courseId: number) =>
     request<{ resources: ResourceItem[] }>(`/courses/${courseId}/resources`).then((r) => r.resources),
 
-  swapSource: (courseId: number, conceptCode: string) =>
-    request<SwapResult>(`/courses/${courseId}/coverage/${conceptCode}/swap`, { method: "POST" }),
-  swapVideo: (courseId: number, conceptCode: string) =>
-    request<SwapResult>(`/courses/${courseId}/coverage/${conceptCode}/video-swap`, {
-      method: "POST",
-    }),
-  skipCoverage: (courseId: number, conceptCode: string) =>
-    request<{ status: string; concept_code: string }>(
-      `/courses/${courseId}/coverage/${conceptCode}/skip`,
-      { method: "POST" },
-    ),
   today: (courseId: number) => request<TodayInfo>(`/courses/${courseId}/today`),
-  questions: (courseId: number) =>
-    request<{ questions: QuestionBrief[] }>(`/courses/${courseId}/questions`).then((r) => r.questions),
-  runDebate: (courseId: number, questionId?: number) =>
-    request<Debate>(`/courses/${courseId}/debates`, {
-      method: "POST",
-      body: JSON.stringify({ question_id: questionId ?? null }),
-    }),
-
-  checkDerivation: (courseId: number, questionId: number, steps: string[]) =>
-    request<DerivationResult>(`/courses/${courseId}/derivations`, {
-      method: "POST",
-      body: JSON.stringify({ question_id: questionId, steps }),
-    }),
-  calibration: (courseId: number) => request<Calibration>(`/courses/${courseId}/calibration`),
   evidences: (courseId: number) =>
     request<{ evidences: EvidenceItem[] }>(`/courses/${courseId}/evidences`).then((r) => r.evidences),
   evidence: (courseId: number, evidenceId: number) =>
     request<EvidenceItem>(`/courses/${courseId}/evidences/${evidenceId}`),
-  askQa: (courseId: number, question: string) =>
-    request<QaResponse>(`/courses/${courseId}/messages`, {
-      method: "POST",
-      body: JSON.stringify({ question }),
-    }),
-  askLearning: async (courseId: number, body: { question: string; card_id: number; help_level?: number }, onStatus: (message: string) => void): Promise<QaResponse> => {
+  askLearning: async (courseId: number, body: { question: string; card_id: number; help_level?: number; explain?: boolean }, onStatus: (message: string) => void): Promise<QaResponse> => {
     const response = await fetch(`${BASE}/courses/${courseId}/messages/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -213,39 +188,18 @@ export const api = {
     ),
   handoff: (token: string) =>
     request<{ course_id: number; stage_id: number | null; cursor: number }>(`/handoff/${token}`),
-  terms: (courseId: number, refresh = false) =>
-    request<TermsResponse>(
-      `/courses/${courseId}/terms${refresh ? "?refresh=true" : ""}`,
-    ),
   reviews: (courseId: number) => request<Reviews>(`/courses/${courseId}/reviews`),
-  drafts: (courseId: number) => request<DraftsInfo>(`/courses/${courseId}/drafts`),
-  cleanupPreview: (courseId: number) =>
-    request<CleanupPreview>(`/courses/${courseId}/structure/cleanup`),
-  cleanupApply: (courseId: number) =>
-    request<{ merged_groups: number; merged_stages: number }>(
-      `/courses/${courseId}/structure/cleanup`,
-      { method: "POST" },
-    ),
-  freezeContent: (courseId: number) =>
-    request<{ status: string; content_version: number }>(
-      `/courses/${courseId}/content/freeze`,
-      { method: "POST" },
-    ),
-  approveDraft: (courseId: number, questionId: number) =>
-    request<{ status: string; content_version: number }>(
-      `/courses/${courseId}/drafts/${questionId}/approve`,
-      { method: "POST" },
-    ),
-  rejectDraft: (courseId: number, questionId: number) =>
-    request<{ status: string }>(`/courses/${courseId}/drafts/${questionId}/reject`, {
-      method: "POST",
-    }),
   report: (courseId: number) => request<ReportInfo>(`/courses/${courseId}/report`),
   diffs: (courseId: number) =>
     request<{ diffs: DiffItem[] }>(`/courses/${courseId}/diffs`).then((r) => r.diffs),
   traces: (courseId: number) =>
     request<{ events: TraceItem[] }>(`/courses/${courseId}/traces`).then((r) => r.events),
 
+  addTextMaterial: (courseId: number, body: { title: string; text: string }) =>
+    request<UploadResult>(`/courses/${courseId}/resources/text`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   upload: async (courseId: number, file: File): Promise<UploadResult> => {
     const form = new FormData();
     form.append("file", file);

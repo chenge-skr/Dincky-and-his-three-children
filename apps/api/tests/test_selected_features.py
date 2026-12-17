@@ -1,4 +1,4 @@
-"""本轮补齐项的行为测试：目标绑定、事件幂等、每日计划、覆盖跳过、问答信号、任务记录。"""
+"""本轮补齐项的行为测试：目标绑定、事件幂等、每日计划、问答信号、任务记录。"""
 import json
 import pytest
 from fastapi.testclient import TestClient
@@ -93,17 +93,6 @@ def test_daily_plan_present(client):
     today = client.get(f"/courses/{cid}/today").json()
     assert today["plan"]
     assert all(item["minutes"] >= 1 for item in today["plan"])
-
-
-def test_coverage_can_skip_gap(client):
-    cid = _new_course(client)
-    before = client.get(f"/courses/{cid}/coverage").json()
-    gap = next(row for row in before["rows"] if row["status"] == "gap")
-    response = client.post(f"/courses/{cid}/coverage/{gap['code']}/skip")
-    assert response.status_code == 200
-    after = client.get(f"/courses/{cid}/coverage").json()
-    row = next(row for row in after["rows"] if row["code"] == gap["code"])
-    assert row["status"] == "skipped"
 
 
 def test_two_distinct_qa_marks_stage_focus(client):
@@ -232,96 +221,19 @@ def test_wrong_answer_enters_review_queue_and_report(client):
     assert report["course_id"] == cid
     assert report["review_due"] >= 1
     assert report["dimensions"]
-
-
-def test_frozen_course_routes_drafts_and_approval(client):
-    cid = _new_course(client)
-    frozen = client.post(f"/courses/{cid}/content/freeze").json()
-    assert frozen["status"] == "frozen"
-    assert frozen["content_version"] == 1
-
-    with SessionLocal() as db:
-        course = db.get(Course, cid)
-        concept = db.query(Concept).filter_by(course_id=cid).first()
-        stage = db.query(Stage).filter_by(course_id=cid, concept_id=concept.id).first()
-        draft = Question(
-            course_id=cid,
-            code="draft-test-1",
-            concept_code=concept.code,
-            stem="草稿测试题",
-            options=[
-                {"id": "a", "text": "正确", "correct": True},
-                {"id": "b", "text": "错误", "correct": False, "error_cause": "x"},
-            ],
-            answer_key="a",
-            dimension="概念辨析",
-            review_status="draft",
-            version=course.content_version,
-        )
-        db.add(draft)
-        db.commit()
-        qid = draft.id
-        stage_id = stage.id
-
-    drafts = client.get(f"/courses/{cid}/drafts").json()
-    assert any(item["id"] == qid for item in drafts["drafts"])
-    approved = client.post(f"/courses/{cid}/drafts/{qid}/approve").json()
-    assert approved["status"] == "approved"
-    assert approved["content_version"] == 2
-    with SessionLocal() as db:
-        question = db.get(Question, qid)
-        assert question.review_status == "approved"
-        cards = db.query(Card).filter_by(course_id=cid, stage_id=stage_id, type="question").all()
-        assert any((card.payload or {}).get("question_code") == "draft-test-1" for card in cards)
-
-
-def test_structure_cleanup_merges_future_similar_concepts(client):
-    from app.services.structure import _base_name
-
-    assert _base_name("例4.2 判断有无实根－1/2") == _base_name("例4.2 判断有无实根－2/2")
-    cid = _new_course(client)
-    with SessionLocal() as db:
-        course = db.get(Course, cid)
-        state = db.get(StudyState, cid)
-        cursor = state.cursor if state else 0
-        current_card = (
-            db.query(Card)
-            .filter(Card.course_id == cid, Card.order_index >= cursor)
-            .order_by(Card.order_index)
-            .first()
-        )
-        current_stage = db.get(Stage, current_card.stage_id) if current_card else None
-        max_order = max(
-            stage.order_index for stage in db.query(Stage).filter_by(course_id=cid).all()
-        )
-        extra = []
-        for index, name in enumerate(("例4.2 判断有无实根－1/2", "例4.2 判断有无实根－2/2"), start=1):
-            concept = Concept(
-                course_id=cid,
-                code=f"extra{index}",
-                name=name,
-                weight=0.1,
-                minutes=8,
-                keywords=[name],
-            )
-            db.add(concept)
-            db.flush()
-            stage = Stage(
-                course_id=cid,
-                concept_id=concept.id,
-                order_index=max_order + index,
-                est_minutes=8,
-            )
-            db.add(stage)
-            extra.append((concept, stage))
-        db.commit()
-
-    preview = client.get(f"/courses/{cid}/structure/cleanup").json()
-    assert preview["groups"]
-    applied = client.post(f"/courses/{cid}/structure/cleanup").json()
-    assert applied["merged_groups"] >= 1
-    with SessionLocal() as db:
-        assert db.query(Concept).filter_by(course_id=cid, code="extra2").first() is None
+    assert report["attempt_count"] == 1
+    assert report["attempted_questions"] == 1
+    assert report["attempt_accuracy"] == 0
+    assert report["first_attempt_accuracy"] == 0
+    assert report["independent_accuracy"] == 0
+    assert report["wrong_questions"] == 1
+    assert report["mastered_questions"] == 0
+    assert report["helped_attempt_count"] == 0
+    assert report["active_days"] >= 1
+    assert len(report["daily"]) == 7
+    assert sum(day["attempts"] for day in report["daily"]) >= 1
+    tested_concepts = [item for item in report["concepts"] if item["samples"] > 0]
+    assert tested_concepts and tested_concepts[0]["accuracy"] == 0
 
 
 def test_build_resume_fills_missing_stage(client):

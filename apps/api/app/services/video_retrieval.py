@@ -118,7 +118,15 @@ def _model_answer(question: str, citations: list[dict]):
     return output["answer"], citations
 
 
-def ask_indexed(db: Session, resource: Resource, index: dict, t_ms: int, question: str, bbox=None) -> dict:
+def ask_indexed(
+    db: Session,
+    resource: Resource,
+    index: dict,
+    t_ms: int,
+    question: str,
+    bbox=None,
+    explain: bool = False,
+) -> dict:
     bbox = valid_bbox(bbox)
     if t_ms >= index["duration_ms"]:
         return {"mode": "preset", "declined": True, "answer": "这个时间点超出视频范围。", "citations": [], "trace": []}
@@ -279,7 +287,7 @@ def ask_indexed(db: Session, resource: Resource, index: dict, t_ms: int, questio
     if not sufficient(rows):
         db.commit()
         return {"mode": "preset", "declined": True, "answer": "现有视频与课程资料还不足以证实这个问题。可缩小框选区域、补充字幕，或换一个更具体的问法。", "citations": citations, "trace": trace}
-    if llm.enabled():
+    if explain and llm.enabled():
         result = _model_answer(question, citations)
         if result:
             db.commit()

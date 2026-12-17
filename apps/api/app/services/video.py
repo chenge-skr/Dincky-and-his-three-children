@@ -47,12 +47,15 @@ def ask(
     t_ms: int,
     question: str,
     bbox: list[float] | None = None,
+    explain: bool = False,
 ) -> dict:
     from . import video_jobs, video_retrieval
 
     index = video_jobs.load_index(resource)
     if index:
-        return video_retrieval.ask_indexed(db, resource, index, t_ms, question, bbox)
+        return video_retrieval.ask_indexed(
+            db, resource, index, t_ms, question, bbox, explain=explain
+        )
     if resource.license == "user-upload":
         state = (resource.meta or {}).get("video_index") or {}
         return {"mode": "preset", "declined": True,
@@ -97,20 +100,13 @@ def ask(
 
     answer = matched["answer"] if matched else ""
 
-    if llm.enabled():
-        evidence_text = "\n".join(
-            f"[{i + 1}] {'画面' if c['kind'] == 'frame' else '字幕'} {mmss(c['t_start'])}：{c['text']}"
-            for i, c in enumerate(citations)
-        )
-        system = (
-            "你是学习助手。只能用给定证据回答，禁止补充证据之外的知识。"
-            "回答里用 [1][2] 标注引用编号。证据不足就直说无法确认。"
-        )
-        user = f"问题：{question}\n暂停位置：{mmss(t_ms)}\n证据：\n{evidence_text}"
-        model_answer = llm.chat(system, user)
-        if model_answer:
-            refused = bool(video_retrieval.UNCERTAIN.search(model_answer))
-            return {"mode": "model", "declined": refused, "answer": model_answer, "citations": citations}
+    if explain and llm.enabled() and citations:
+        # 视频 AI 解读也走严格引用核验；不通过就保留下面的原文回答。
+        from . import video_retrieval
+
+        result = video_retrieval._model_answer(question, citations)
+        if result:
+            return {"mode": "model", "declined": False, "answer": result[0], "citations": result[1]}
 
     if not answer:
         frame_text = frame.text if frame else "（这一帧没有可读文字）"

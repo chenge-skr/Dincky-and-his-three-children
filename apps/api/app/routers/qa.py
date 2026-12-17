@@ -20,7 +20,16 @@ def ask(course_id: int, body: QuestionIn, db: Session = Depends(get_db)):
     if not course:
         raise HTTPException(404, "课程不存在")
     try:
-        return QaOut(**qa_service.ask(db, course, body.question, body.card_id, body.help_level))
+        return QaOut(
+            **qa_service.ask(
+                db,
+                course,
+                body.question,
+                body.card_id,
+                body.help_level,
+                explain=body.explain,
+            )
+        )
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -48,7 +57,17 @@ def ask_stream(course_id: int, body: QuestionIn, db: Session = Depends(get_db)):
                     active_course = session.get(Course, course_id)
                     if not active_course:
                         raise ValueError("课程不存在。")
-                    result = QaOut(**qa_service.ask(session, active_course, body.question, body.card_id, body.help_level, progress=lambda message: publish("status", message=message)))
+                    result = QaOut(
+                        **qa_service.ask(
+                            session,
+                            active_course,
+                            body.question,
+                            body.card_id,
+                            body.help_level,
+                            explain=body.explain,
+                            progress=lambda message: publish("status", message=message),
+                        )
+                    )
                 except ValueError as exc:
                     publish("error", message=str(exc))
                     return

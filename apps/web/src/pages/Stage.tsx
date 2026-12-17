@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
@@ -29,6 +29,13 @@ export default function Stage() {
   const current = useQuery({ queryKey: ["current", id], queryFn: () => api.current(id), refetchInterval: (query) => query.state.data?.progress.waiting_for_materials ? 1500 : false });
   const today = useQuery({ queryKey: ["today", id], queryFn: () => api.today(id) });
   const card = current.data?.card ?? null;
+
+  useEffect(() => {
+    const actualStageId = current.data?.stage_id;
+    if (actualStageId && actualStageId !== sid) {
+      navigate(`/courses/${id}/stage/${actualStageId}`, { replace: true });
+    }
+  }, [current.data?.stage_id, id, sid, navigate]);
 
   const summary = useQuery({
     queryKey: ["summary", id, sid],
@@ -80,6 +87,15 @@ export default function Stage() {
     onSuccess: () => refresh(),
   });
 
+  const back = useMutation({
+    mutationFn: () => api.backCard(id),
+    onSuccess: () => {
+      reset();
+      queryClient.invalidateQueries({ queryKey: ["current", id] });
+      queryClient.invalidateQueries({ queryKey: ["stages", id] });
+    },
+  });
+
   const onContinue = () => {
     if (feedback) {
       refresh();
@@ -107,7 +123,7 @@ export default function Stage() {
     return (
       <div className="mx-auto flex min-h-full max-w-[430px] flex-col items-center justify-center gap-4 bg-slate-50 px-8">
         <p className="text-lg font-medium text-slate-900">这门课学完了</p>
-        <p className="text-center text-sm text-slate-500">回课程页看看能力证据与覆盖情况。</p>
+        <p className="text-center text-sm text-slate-500">回课程页继续学习，或到学习报告查看能力证据。</p>
         <button
           onClick={() => navigate(`/courses/${id}`)}
           className="rounded-xl bg-slate-900 px-6 py-3 text-sm text-white"
@@ -119,6 +135,9 @@ export default function Stage() {
   }
 
   const isQuestion = card.type === "question";
+  const authoredBy = card.payload.authored_by;
+  const sourceLabel =
+    authoredBy === "llm" ? (isQuestion ? "AI 题" : "AI 精讲") : authoredBy === "rules" ? (isQuestion ? "规则题" : "资料摘录") : null;
   const progress = current.data!.progress;
   const canContinue = isQuestion ? Boolean(feedback) : true;
 
@@ -151,9 +170,16 @@ export default function Stage() {
           </p>
         )}
         <article className="rounded-2xl border border-slate-200 bg-white p-5">
-          <p className="text-[11px] tracking-wider text-slate-400">
-            {TYPE_LABEL[card.type] ?? "卡片"}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[11px] tracking-wider text-slate-400">
+              {TYPE_LABEL[card.type] ?? "卡片"}
+            </p>
+            {sourceLabel && (
+              <span className="rounded-full bg-slate-50 px-2 py-0.5 text-[10px] text-slate-500">
+                {sourceLabel}
+              </span>
+            )}
+          </div>
 
           {card.payload.title && (
             <h2 className="mt-2 text-base font-medium text-slate-900">{card.payload.title}</h2>
@@ -270,6 +296,12 @@ export default function Stage() {
                 {summary.data.accuracy === null ? "未测" : `${summary.data.accuracy} 分`}
               </p>
               <p>独立证据：{summary.data.evidence_count} 条</p>
+              {summary.data.mastery_probability != null && (
+                <p>
+                  BKT 掌握概率：{Math.round(summary.data.mastery_probability * 100)}%
+                  {summary.data.mastery_label ? `（${summary.data.mastery_label}）` : ""}
+                </p>
+              )}
               <div className="mt-2 grid grid-cols-2 gap-1">
                 {Object.entries(summary.data.dimensions)
                   .filter(([, dim]) => dim.tested)
@@ -297,7 +329,14 @@ export default function Stage() {
               {feedback.independent === false && " · 记辅助完成"}
             </p>
             {!feedback.correct && feedback.error_cause && (
-              <p className="mt-1 text-[11px] text-red-500">错因：{feedback.error_cause}</p>
+              <p className="mt-1 text-[11px] text-red-500">
+                错因：{feedback.error_cause_label ?? feedback.error_cause}
+              </p>
+            )}
+            {feedback.retest && (
+              <p className={`mt-1 text-[11px] ${feedback.retest.passed ? "text-emerald-700" : "text-red-500"}`}>
+                {feedback.retest.passed ? "本次复测通过" : "本次复测未通过，已继续安排补救"}
+              </p>
             )}
             {feedback.descent && (
               <p className="mt-1 text-[12px] text-amber-700">
@@ -319,10 +358,34 @@ export default function Stage() {
                 {feedback.ability.difficulty_after}
               </p>
             )}
+            {feedback.knowledge && (
+              <p className="mt-1 text-[11px] text-slate-500">
+                BKT 掌握概率 {Math.round((feedback.knowledge.probability ?? 0) * 100)}%
+                {" · "}{feedback.knowledge.label}
+                {" · "}独立证据 {feedback.knowledge.evidence_count} 题
+              </p>
+            )}
             {feedback.remedy && (
               <div className="mt-2">
                 <p className="text-[13px] font-medium text-slate-800">{feedback.remedy.title}</p>
-                <p className="mt-1 text-[13px] leading-6 text-slate-600">{feedback.remedy.text}</p>
+                <p className="mt-1 whitespace-pre-wrap text-[13px] leading-6 text-slate-600">{feedback.remedy.text}</p>
+                {feedback.remedy.citations && feedback.remedy.citations.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {feedback.remedy.citations.map((citation, index) => (
+                      <button
+                        key={`${citation.evidence_id}-${index}`}
+                        type="button"
+                        disabled={!citation.evidence_id}
+                        onClick={() =>
+                          citation.evidence_id && navigate(`/courses/${id}/evidence/${citation.evidence_id}`)
+                        }
+                        className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-blue-700 disabled:opacity-40"
+                      >
+                        回看依据{citation.page ? ` · 第 ${citation.page} 页` : ""}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -332,6 +395,15 @@ export default function Stage() {
       <div className="fixed inset-x-0 bottom-0 mx-auto flex max-w-[430px] gap-2 border-t border-slate-200 bg-white/95 px-5 py-3 backdrop-blur xl:sticky xl:inset-x-auto xl:mx-0 xl:mt-4 xl:max-w-none xl:rounded-xl xl:px-3">
         <button type="button" onClick={() => setTutorOpen(!tutorOpen)} aria-expanded={tutorOpen} className="shrink-0 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-800 xl:hidden">
           {tutorOpen ? "收起助教" : "AI 提问"}
+        </button>
+        <button
+          type="button"
+          onClick={() => back.mutate()}
+          disabled={!current.data?.progress.can_back || back.isPending || answer.isPending}
+          aria-label="返回上一张卡片"
+          className="shrink-0 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-700 disabled:opacity-40"
+        >
+          {back.isPending ? "回退中…" : "上一张"}
         </button>
         {isQuestion && !feedback ? (
           <button

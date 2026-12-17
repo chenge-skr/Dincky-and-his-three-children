@@ -920,7 +920,7 @@ def build_from_search(db: Session, course, discovery: dict | None = None) -> dic
         sections = [
             {"name": c["name"], "body": " ".join(c["bodies"])} for c in concepts
         ]
-        smarter = generation.generate_concepts(sections)
+        smarter = generation.generate_concepts(sections, subject=course.subject)
         if smarter:
             by_name = {c["name"]: c for c in concepts}
             merged = []
@@ -956,6 +956,26 @@ def build_from_search(db: Session, course, discovery: dict | None = None) -> dic
         concepts = [
             {**c, "source_names": [c["name"]], "prereq_names": []} for c in concepts
         ]
+    subject_key = re.sub(r"\s+", "", course.subject or "").lower()
+    concepts = [
+        concept
+        for concept in concepts
+        if concept.get("name")
+        and not generation.is_admin_concept_name(str(concept["name"]))
+        and not generation.is_low_information_text(str(concept["name"]))
+        and generation.is_valid_concept_name(str(concept["name"]), course.subject)
+        and re.sub(r"\s+", "", str(concept["name"])).lower() != subject_key
+        and not (
+            concept.get("bodies")
+            and all(
+                generation.is_admin_dominant_text(str(body))
+                or generation.is_low_information_text(str(body))
+                for body in concept["bodies"]
+            )
+        )
+    ]
+    if not concepts:
+        return {"status": "no_source", "concepts": 0, "sources": len(sources), "diffs": 0}
     resources: dict[str, Resource] = {}
     for src in sources:
         resource = Resource(
@@ -1061,7 +1081,7 @@ def build_from_search(db: Session, course, discovery: dict | None = None) -> dic
         )
         db.add(stage)
         db.flush()
-        lecture = "\n".join(c["bodies"])[:700] or c["name"]
+        lecture = generation.strip_admin_lines("\n".join(c["bodies"]))[:700] or c["name"]
         specs: list[tuple[str, object]] = [
             ("goal", f"学完这一节，能说清「{c['name']}」的要点。"),
             ("lecture", lecture),
@@ -1099,7 +1119,7 @@ def build_from_search(db: Session, course, discovery: dict | None = None) -> dic
             )
             order += 1
         order += 1
-        if llm.enabled():
+        if llm.enabled() and getattr(course, "learning_mode", "source") != "source":
             # 每个知识点内部：证据策展 → 讲解/例题/测评并行 → 独立审查 → 单写入发布。
             from .agents.concept_team import run_concept_team
 
@@ -1109,6 +1129,28 @@ def build_from_search(db: Session, course, discovery: dict | None = None) -> dic
             questions_total += result["questions"]
             if result["authored"]:
                 stage_authored += 1
+            if not result["questions"]:
+                fallback = generation.author_stage(
+                    db,
+                    course,
+                    stage,
+                    concept,
+                    ev_payloads,
+                    2,
+                    allow_content=False,
+                )
+                questions_total += fallback["questions"]
+        else:
+            result = generation.author_stage(
+                db,
+                course,
+                stage,
+                concept,
+                ev_payloads,
+                2,
+                allow_content=False,
+            )
+            questions_total += result["questions"]
         cards_service.refresh_stage_estimate(db, stage, concept)
         example_count = (
             db.query(Card)

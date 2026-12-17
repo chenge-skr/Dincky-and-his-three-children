@@ -7,7 +7,7 @@ const PHASE_LABELS: Record<string, string> = {
   material_queue: "资料已排队", parse_material: "读取课件与 OCR", render_material: "准备证据定位",
   analyze_material: "分析资料中的知识点", compile_material: "生成课程内容", material_stage_ready: "关卡就绪",
   material_failed: "部分资料处理失败", search: "检索教学资料", SourceAnalyst: "资料分析", EvidenceCurator: "整理证据",
-  LessonComposer: "生成讲解", ExampleDesigner: "设计例题", AssessmentDesigner: "生成测评", ReviewPanel: "课程质检",
+  LessonComposer: "生成讲解", ExampleDesigner: "设计例题", AssessmentDesigner: "生成测评", ReviewPanel: "内容审校",
 };
 
 export default function Build() {

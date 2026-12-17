@@ -29,6 +29,7 @@ class Course(Base):
     subject: Mapped[str] = mapped_column(String(64))
     goal_type: Mapped[str] = mapped_column(String(32))
     mode: Mapped[str] = mapped_column(String(16), default="steady")
+    learning_mode: Mapped[str] = mapped_column(String(16), default="source")
     deadline_days: Mapped[int] = mapped_column(Integer, default=7)
     daily_minutes: Mapped[int] = mapped_column(Integer, default=30)
     pack_id: Mapped[str] = mapped_column(String(64), default="")
@@ -37,12 +38,6 @@ class Course(Base):
     content_frozen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     build_steps: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-
-    @property
-    def supports_derivation(self) -> bool:
-        from ..services.subjects import supports_derivation
-
-        return supports_derivation(self.subject)
 
 
 class StudyState(Base):
@@ -167,7 +162,6 @@ class Question(Base):
     dimension: Mapped[str] = mapped_column(String(32))
     difficulty_prior: Mapped[float] = mapped_column(Float, default=2.0)
     hints: Mapped[dict] = mapped_column(JSON, default=dict)  # 1 提示 / 2 分步 / 3 完整讲解
-    derivation: Mapped[dict] = mapped_column(JSON, default=dict)  # 参考推导：givens + steps
     citations: Mapped[list] = mapped_column(JSON, default=list)  # 引用定位器（evidence_id/page/bbox/quote）
     repair_log: Mapped[list] = mapped_column(JSON, default=list)  # 反事实修复与冲突辩论记录
     review_status: Mapped[str] = mapped_column(String(16), default="approved")

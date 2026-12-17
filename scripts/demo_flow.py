@@ -63,11 +63,9 @@ def main() -> int:
     say(f"   选中 {sum(1 for x in plan['concepts'] if x['selected'])}/4 个知识点；{plan['budget_note']}")
 
     say()
-    say("② 关卡与覆盖")
+    say("② 关卡与计划")
     stages = c.get(f"/courses/{cid}/stages").json()["stages"]
     check("4 关，第 1 关可学", len(stages) == 4 and stages[0]["status"] == "current")
-    cov = c.get(f"/courses/{cid}/coverage").json()
-    check("覆盖矩阵有 1 个缺口", cov["gap_count"] == 1)
 
     say()
     say("③ 视频暂停提问：01:41 问「为什么这两项要加？」")
@@ -117,31 +115,7 @@ def main() -> int:
     check("有维度被记录，其余未测", len(tested) >= 1 and any(not v["tested"] for v in mastery.values()))
 
     say()
-    say("⑥ 五创新点")
-    debate = c.post(f"/courses/{cid}/debates", json={}).json()
-    check("规则裁判辩论", debate["verdict"]["decision"] == "pass" and debate["verdict"]["swap_consistent"] is True)
-    check(
-        "规则层给出明确裁决与真实引证",
-        bool(debate["verdict"].get("reason"))
-        and all(
-            arg["side"] != "pro" or bool(arg["quotes"]) or bool(arg["cites"])
-            for r in debate["rounds"]
-            for arg in r["arguments"]
-        ),
-    )
-
-    questions = c.get(f"/courses/{cid}/questions").json()["questions"]
-    dq = next(q for q in questions if q["has_derivation"] and "0.40" in q["stem"])
-    deriv = c.post(
-        f"/courses/{cid}/derivations",
-        json={"question_id": dq["id"], "steps": ["P(A∩B)=P(B|A)", "P(A∩B)=0.40*0.30", "P(A∩B)=0.12"]},
-    ).json()
-    check("推导批改定位第 1 步", deriv["verdict"] == "repair" and deriv["first_bad_index"] == 0)
-    check("反事实：只差这一步", deriv["counterfactual"]["still_ok"] is True)
-
-    cal = c.get(f"/courses/{cid}/calibration").json()
-    check("自校准有 θ 与下一关建议", cal["theta"] > 0 and cal["recommendation"] is not None)
-
+    say("⑥ 证据与问答")
     ev = next(e for e in c.get(f"/courses/{cid}/evidences").json()["evidences"] if e["page"] == 2)
     check("区域级引用：页图 + bbox", bool(ev["image_url"]) and len(ev["bbox"]) == 4)
 
@@ -150,17 +124,11 @@ def main() -> int:
     qa_gap = c.post(f"/courses/{cid}/messages", json={"question": "独立性怎么判断？"}).json()
     check("无证据会拒答", qa_gap["declined"] is True)
     check("拒答后自动换源", "自动换源" in qa_gap.get("answer", ""))
-    cov2 = c.get(f"/courses/{cid}/coverage").json()
-    indep = next(r for r in cov2["rows"] if r["code"] == "independence")
-    check("拒答写入缺口信号", indep["gap_signals"] >= 1)
     qa_gap2 = c.post(f"/courses/{cid}/messages", json={"question": "独立性怎么判断？"}).json()
     check("换源后再次提问可答", qa_gap2["declined"] is False)
 
     say()
-    say("⑦ 换源、上传、分享、接力、术语")
-    cov3 = c.get(f"/courses/{cid}/coverage").json()
-    check("缺口数归零", cov3["gap_count"] == 0)
-
+    say("⑦ 上传、分享、接力")
     sample = ROOT / "fixtures" / "uploads" / "sample-syllabus.pdf"
     with open(sample, "rb") as fh:
         up = c.post(f"/courses/{cid}/resources/upload", files={"file": ("sample-syllabus.pdf", fh, "application/pdf")}).json()
@@ -173,9 +141,6 @@ def main() -> int:
     hand = c.post(f"/courses/{cid}/handoff").json()
     state = c.get(f"/handoff/{hand['token']}").json()
     check("接力码可接回", state["course_id"] == cid and state["stage_id"] is not None)
-
-    terms = c.get(f"/courses/{cid}/terms").json()["terms"]
-    check("双语术语本", len(terms) >= 5)
 
     say()
     say("=" * 72)

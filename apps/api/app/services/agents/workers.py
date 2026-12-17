@@ -108,7 +108,9 @@ class KnowledgeArchitect(Agent):
             sections = [
                 {"name": c["name"], "body": " ".join(c["bodies"])} for c in concepts
             ]
-            smarter = generation.generate_concepts(sections)
+            smarter = generation.generate_concepts(
+                sections, subject=str(payload.get("subject") or "") or None
+            )
             if smarter:
                 by_name = {c["name"]: c for c in concepts}
                 merged = []
@@ -240,7 +242,12 @@ class ExampleDesigner(Agent):
 
     def execute(self, payload: dict[str, Any]) -> AgentResult:
         evidence = payload.get("evidence") or []
-        if not llm.enabled() or not evidence:
+        concept_name = str(payload.get("concept_name") or "")
+        if (
+            not llm.enabled()
+            or not evidence
+            or generation.is_admin_concept_name(concept_name)
+        ):
             return AgentResult(self.artifact_type, {"example": "", "citations": []}, 0.0, "例题 Agent 降级")
         lines = "\n".join(
             f"[{row.get('evidence_id')}] {str(row.get('text') or '')[:420]}" for row in evidence[:10]
@@ -248,7 +255,8 @@ class ExampleDesigner(Agent):
         data = llm.chat_json(
             "你是独立例题设计 Agent。只根据证据输出 JSON："
             '{"example":"分步例题与思路","citations":[{"evidence_id":1,"quote":"原文"}]}。'
-            "quote 必须逐字来自对应证据；不要复述其他 Agent 的内容。",
+            "quote 必须逐字来自对应证据；不要复述其他 Agent 的内容。"
+            "例题必须是学科知识例题，不得包含主讲人、联系方式、课程主题、教材出处等课程管理信息。",
             f"知识点：{payload.get('concept_name')}\n证据：\n{lines}",
         )
         by_id = {}
@@ -277,6 +285,9 @@ class ExampleDesigner(Agent):
                         }
                     )
         example = str(data.get("example") or "").strip() if isinstance(data, dict) else ""
+        if generation.is_admin_content_text(example) or generation.is_low_information_text(example):
+            example = ""
+            citations = []
         if not citations:
             example = ""
         return AgentResult(
@@ -528,16 +539,36 @@ class TutorAgent(Agent):
         context = payload.get("learning_context") or ""
         answer = hint or fallback
         mode = "preset"
-        if llm.enabled() and context and citations:
+        if llm.enabled() and citations:
             evidence_text = "\n".join(f"[{number + 1}] {item.get('text', '')}" for number, item in enumerate(citations))
             level = payload.get("help_level") or 0
+            diagnostics = payload.get("diagnostics") or {}
+            diagnosis_text = ""
+            if isinstance(diagnostics, dict) and diagnostics:
+                parts = []
+                if diagnostics.get("mastery_label"):
+                    parts.append(
+                        f"当前知识点掌握状态：{diagnostics['mastery_label']}"
+                        + (
+                            f"（BKT 概率 {float(diagnostics['mastery_probability']):.0%}）"
+                            if isinstance(diagnostics.get("mastery_probability"), (int, float))
+                            else ""
+                        )
+                    )
+                if diagnostics.get("last_error_label"):
+                    parts.append(f"该知识点最近一次错因：{diagnostics['last_error_label']}")
+                if parts:
+                    diagnosis_text = "学生诊断（只用于调整讲解侧重点，不可作为额外事实来源）：" + "；".join(parts) + "\n"
             guidance = {1: "只给一条针对疑问的提示，不直接给出选项或最终答案。", 2: "给分步引导，但让学生完成最后一步。", 3: "可以完整讲解解题过程。"}.get(level, "直接针对问题清晰讲解。")
             data = llm.chat_json(
                 "你是课堂助教。根据给定原始证据和题目提示回答学生当前问题。"
+                "先用一两句话直接回答问题或给出定义，再给必要的解释、步骤或例子；"
+                "不要只罗列原文、引用或参考文献，也不要用“依据当前资料：[1]...”代替回答。"
                 "课件内容和对话用于定位问题，不可作为额外事实来源。" + guidance +
                 '输出 JSON：{"answer":"含 [1] 等引用编号的回答","declined":false,"references":[{"index":1,"quote":"对应原文"}]}。'
                 "证据不足时 declined=true；引用原句必须逐字来自对应证据。",
-                f"当前卡片：\n{context}\n最近对话：\n{payload.get('dialogue') or '（无）'}\n"
+                f"当前卡片：\n{context or '（无）'}\n最近对话：\n{payload.get('dialogue') or '（无）'}\n"
+                f"{diagnosis_text}"
                 f"题目提示：{hint or '（无）'}\n学生问题：{payload.get('question')}\n原始证据：\n{evidence_text}",
                 timeout=25,
             )
@@ -555,20 +586,6 @@ class TutorAgent(Agent):
                 mentioned = {int(number) for number in re.findall(r"\[(\d+)\]", data["answer"])}
                 if mentioned and mentioned <= verified:
                     answer, mode = data["answer"], "model"
-        elif llm.enabled() and citations:
-            evidence_text = "\n".join(
-                f"[{index + 1}] {item.get('text', '')}" for index, item in enumerate(citations)
-            )
-            model_answer = llm.chat(
-                "你是独立 Tutor Agent。只能使用给定证据回答，必须用 [1] 形式标注引用；"
-                "证据不够就明确说无法确认。不要输出隐藏推理过程。",
-                f"当前知识点：{payload.get('concept_name') or '未知'}\n"
-                f"最近对话：\n{payload.get('dialogue') or '（无）'}\n"
-                f"问题：{payload.get('question')}\n证据：\n{evidence_text}",
-            )
-            if model_answer:
-                answer = model_answer
-                mode = "model"
         strong = ("不能据此回答", "无法据此回答", "证据不足，无法", "无法回答")
         prefixes = ("无法确认", "无法回答", "无法判断", "证据不足", "没有找到能", "没有相关资料")
         refused = mode == "model" and (

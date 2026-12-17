@@ -134,12 +134,8 @@ def main() -> int:
 
     say()
     say("=" * 72)
-    say("7. 覆盖矩阵与小节")
+    say("7. 关卡小结")
     say("=" * 72)
-    cov = c.get(f"/courses/{cid2}/coverage").json()
-    say(f"输入：GET /courses/{cid2}/coverage")
-    for row in cov["rows"]:
-        say(f"  {row['name']}：{row['status']}，材料 {row['materials'] or '无'}")
     stage_id = stages["stages"][0]["stage_id"]
     summary = c.get(f"/courses/{cid}/stages/{stage_id}/summary").json()
     acc = "未测" if summary["accuracy"] is None else summary["accuracy"]
@@ -171,7 +167,7 @@ def main() -> int:
 
     say()
     say("=" * 72)
-    say("9. 上传自己的考纲 PDF：解析 + 匹配知识点 + 更新覆盖")
+    say("9. 上传自己的考纲 PDF：解析 + 匹配知识点")
     say("=" * 72)
     sample = Path(__file__).resolve().parents[3] / "fixtures" / "uploads" / "sample-syllabus.pdf"
     if sample.exists():
@@ -182,75 +178,12 @@ def main() -> int:
             ).json()
         say("输入：POST /courses/%d/resources/upload  file=sample-syllabus.pdf" % cid)
         say(f"输出：解析 {up['evidences']} 段，匹配 {up['matched']}，未匹配 {up['unmatched']} 段")
-        cov2 = c.get(f"/courses/{cid}/coverage").json()
-        say(f"  覆盖矩阵第一条：{cov2['rows'][0]['name']} → {cov2['rows'][0]['materials'][:2]}")
     else:
         say("（未找到示例 PDF，跳过）")
 
     say()
     say("=" * 72)
-    say("10. 规则裁判辩论（创新点 1）")
-    say("=" * 72)
-    d = c.post(f"/courses/{cid}/debates", json={}).json()
-    say(f"输入：POST /courses/{cid}/debates")
-    say(
-        f"输出：decision={d['verdict']['decision']} rule_score={d['verdict']['rule_score']} "
-        f"swap_consistent={d['verdict']['swap_consistent']}"
-    )
-    for defect in d["verdict"]["defects"]:
-        say(f"  缺陷：{defect['type']} side={defect.get('side')} quote={defect.get('quote') or ''}")
-
-    say()
-    say("=" * 72)
-    say("11. 可验证推导批改（创新点 2）")
-    say("=" * 72)
-    questions = c.get(f"/courses/{cid}/questions").json()["questions"]
-    dq = next(q for q in questions if q["has_derivation"] and "0.40" in q["stem"])
-    deriv = c.post(
-        f"/courses/{cid}/derivations",
-        json={
-            "question_id": dq["id"],
-            "steps": ["P(A∩B)=P(B|A)", "P(A∩B)=0.40*0.30", "P(A∩B)=0.12"],
-        },
-    ).json()
-    say(f"输入：POST /courses/{cid}/derivations（第 1 步故意写错）")
-    say(f"输出：verdict={deriv['verdict']} first_bad={deriv['first_bad_index']}")
-    cf = deriv["counterfactual"]
-    say(f"  反事实修复：把第 1 步换成「{cf['fixed_step']}」→ 后续全部成立：{cf['still_ok']}")
-
-    say()
-    say("=" * 72)
-    say("12. 自校准题库（创新点 3）")
-    say("=" * 72)
-    cal = c.get(f"/courses/{cid}/calibration").json()
-    say("输入：GET /courses/%d/calibration" % cid)
-    rec = cal.get("recommendation") or {}
-    say(
-        f"输出：θ={cal['theta']}，待回炉 {cal['rework_count']} 题；"
-        f"下一关建议={rec.get('concept_name')}（信息量 {rec.get('info')}）"
-    )
-    cur = None
-    for _ in range(20):
-        cur = c.get(f"/courses/{cid}/current").json()
-        if cur["finished"] or cur["card"]["type"] == "question":
-            break
-        c.post(f"/courses/{cid}/events", json={"type": "skip"})
-    if cur and cur["card"]["type"] == "question":
-        payload = cur["card"]["payload"]
-        right = correct_id(payload)
-        res = c.post(
-            f"/courses/{cid}/events",
-            json={"type": "answer", "question_id": payload["question_id"], "selected": right},
-        ).json()
-        ability = res.get("ability") or {}
-        say(
-            f"  答对一题后：θ {ability.get('theta_before')} → {ability.get('theta_after')}；"
-            f"题目难度 b {ability.get('difficulty_before')} → {ability.get('difficulty_after')}"
-        )
-
-    say()
-    say("=" * 72)
-    say("13. 区域级引用（创新点 4）")
+    say("10. 区域级引用")
     say("=" * 72)
     evs = c.get(f"/courses/{cid}/evidences").json()["evidences"]
     ev = next(e for e in evs if e["page"] == 2)
@@ -259,7 +192,7 @@ def main() -> int:
 
     say()
     say("=" * 72)
-    say("14. 拒答优先的课内问答（创新点 5）")
+    say("11. 拒答优先的课内问答")
     say("=" * 72)
     qa1 = c.post(f"/courses/{cid}/messages", json={"question": "条件概率的定义是什么？"}).json()
     say("输入：问「条件概率的定义是什么？」")
@@ -268,13 +201,10 @@ def main() -> int:
     qa2 = c.post(f"/courses/{cid}/messages", json={"question": "独立性怎么判断？"}).json()
     say("输入：问「独立性怎么判断？」（材料里没有）")
     say(f"输出：declined={qa2['declined']}，concept={qa2['concept_code']}")
-    cov3 = c.get(f"/courses/{cid}/coverage").json()
-    indep = next(r for r in cov3["rows"] if r["code"] == "independence")
-    say(f"  覆盖矩阵：独立性 gap_signals={indep['gap_signals']}")
 
     say()
     say("=" * 72)
-    say("15. 第二门课、只读分享、接力（Stage G）")
+    say("12. 第二门课、只读分享、接力")
     say("=" * 72)
     packs = c.get("/packs").json()["packs"]
     say(f"输入：GET /packs → 输出：{[p['subject'] for p in packs]}")
@@ -290,14 +220,6 @@ def main() -> int:
     hand = c.post(f"/courses/{cid}/handoff").json()
     state = c.get(f"/handoff/{hand['token']}").json()
     say(f"接力：/handoff/{hand['token']} → course={state['course_id']} stage={state['stage_id']}")
-
-    say()
-    say("=" * 72)
-    say("16. 双语术语本（方向 4）")
-    say("=" * 72)
-    terms = c.get(f"/courses/{cid}/terms").json()["terms"]
-    say(f"输入：GET /courses/{cid}/terms")
-    say(f"输出：{len(terms)} 条术语，例如「{terms[0]['zh']} / {terms[0]['en']}」")
 
     say()
     say("=" * 72)
