@@ -327,6 +327,46 @@ class BuildEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
+class AgentTask(Base):
+    """可恢复的 Agent 任务节点；依赖关系组成一次构建的 DAG。"""
+
+    __tablename__ = "agent_tasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("build_jobs.id"), index=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
+    task_key: Mapped[str] = mapped_column(String(96), index=True)
+    agent_type: Mapped[str] = mapped_column(String(48), index=True)
+    scope: Mapped[str] = mapped_column(String(128), default="course")
+    status: Mapped[str] = mapped_column(String(16), default="waiting", index=True)
+    priority: Mapped[int] = mapped_column(Integer, default=50)
+    dependencies: Mapped[list] = mapped_column(JSON, default=list)
+    input_fingerprint: Mapped[str] = mapped_column(String(64), default="", index=True)
+    attempt: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AgentArtifact(Base):
+    """Agent 之间共享的版本化黑板产物，不直接覆盖正式课程数据。"""
+
+    __tablename__ = "agent_artifacts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("build_jobs.id"), index=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("agent_tasks.id"), index=True)
+    artifact_key: Mapped[str] = mapped_column(String(128), index=True)
+    artifact_type: Mapped[str] = mapped_column(String(48), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    confidence: Mapped[float] = mapped_column(Float, default=1.0)
+    input_artifacts: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class SourceDiff(Base):
     """多份大纲对账后的差异（覆盖不同、命名不同等）。"""
 

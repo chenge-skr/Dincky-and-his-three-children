@@ -49,9 +49,13 @@ flowchart LR
 - 首页可多选、追加、移除资料；重新上传同一文件时按内容哈希去重/增量更新；
 - 文件名含教学大纲/考纲/syllabus 的资料会标记“考纲优先”。
 
-### 2. 多智能体编课
+### 2. 持久化多智能体编课
 
-`Planner → Miner → Scout → Composer → CrossChecker` 五段流程，构建过程和失败原因写入 `BuildJob/BuildEvent` 与 `/courses/{id}/traces`。
+编课由带依赖 DAG 的独立 Agent 协作完成：`RequirementAnalyst → SourceScout → SourceAnalyst Pool（并行）→ KnowledgeArchitect → CurriculumPlanner`。上传资料解析后也会进入 SourceAnalyst 黑板。每个知识点再执行 `EvidenceCurator → LessonComposer / ExampleDesigner / AssessmentDesigner（并行）→ 双 Solver + Citation/Factual/Pedagogy Critics（并行）→ DebateAgent → ReviewPanel → 条件式 RepairAgent → Publisher`。
+
+Agent 拥有独立输入和上下文，通过版本化 `AgentArtifact` 黑板交换结构化产物；`AgentTask` 持久化状态、依赖、优先级、重试次数与耗时。解析、引用命中、拓扑、判分和正式发布仍由确定性工具负责，避免模型直接改正式课程数据。构建过程同时写入 `BuildEvent`，可通过 `/courses/{id}/agents` 查看真实任务图，通过 `/courses/{id}/traces` 查看事件轨迹。
+
+学习运行期由 `TutorAgent` 执行证据约束问答，证据不足时由 `GapScoutAgent` 规划补源；答题后 `CoachAgent` 输出继续、补救复测或前置下探建议。运行期只保存结构化结论和最终回答，不保存隐藏推理过程；判分、账本、Elo 和卡片写入仍由确定性服务控制。
 
 - 首关有卡就发布，其余知识点后台继续；
 - 异步建课有进度、失败重试、启动恢复和缺失关卡补建；
@@ -81,6 +85,7 @@ flowchart LR
 
 ### 5. 课内问答与缺口闭环
 
+- 学习关卡内置常驻助教，桌面右侧对话区和移动端底部入口，提问自动绑定真实卡片及相关证据；测评中使用助教会记录帮助等级。
 - 问答携带最近对话和当前关卡上下文，但回答只能使用当前证据；
 - 证据不足时拒答，记录 `GapEvent`，先本地候选池、再检索换源；
 - 模型自己说“无法确认”也会标为拒答并进入同一缺口流程；
@@ -98,7 +103,7 @@ flowchart LR
 
 | 创新点 | 实现 |
 |---|---|
-| 多智能体编课与轨迹 | Planner / Miner / Scout / Composer / CrossChecker 分工；串行约束；完整 `BuildEvent` |
+| 多智能体编课与轨迹 | 持久化 AgentTask DAG、并行 SourceAnalyst 与内容生产小组、AgentArtifact 黑板、单写入 Publisher |
 | 规则裁判辩论 | 冲突触发；双方引用真实原文；引用存在/原文命中/算式/重复率/swap 双向核验；`pass/repair/reject/inconclusive` |
 | 反事实修复 | 找缺陷 → 最小补丁 → 重跑全部检查 → 最多两轮；`repair_log` 保留 |
 | 区域级引用 | `evidence_id` + 页码/bbox，或 URL + 句子锚点；原句必须命中证据 |
@@ -234,7 +239,7 @@ data/              本地数据库/上传/缓存（不提交）
 
 ## 已知边界
 
-- 视频只保留 `Resource(kind="video")`、`SubtitleCue`、`t_start/t_end` 和既有视频问答接口；**本仓库不自动做 ASR、转写、抽帧或字幕生成**；
+- 视频上传已接入后台自适应抽帧、多模态编码、稀疏知识锚点与证据回查。内嵌字幕直接解析，配置本地 faster-whisper 权重后可自动转写；配置 CLIP / VideoMAE 权重启用真实神经编码。未配置的模型采用明确标记的降级路径。参见 [视频处理方案](docs/video-architecture.md)；
 - 结构整理只预览/合并当前关卡之后的近似概念，历史课程不自动重建；
 - 新生成链路会过滤课程管理类概念/题目；旧版本已落库的课程管理类讲义/卡片不会自动改写，演示前建议删旧主题重建；
 - 逐知识点任务会记录讲解/例题/练习/视频任务；视频走检索候选，例题/练习仍以证据 + 模型生成为主；

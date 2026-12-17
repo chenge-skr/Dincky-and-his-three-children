@@ -27,6 +27,35 @@ MIGRATIONS: list[tuple[str, list[str]]] = [
             "ALTER TABLE questions ADD COLUMN version INTEGER DEFAULT 1",
         ],
     ),
+    (
+        "0003_multiagent_control_plane",
+        [
+            "CREATE TABLE IF NOT EXISTS agent_tasks ("
+            "id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL REFERENCES build_jobs(id), "
+            "course_id INTEGER NOT NULL REFERENCES courses(id), task_key VARCHAR(96) NOT NULL, "
+            "agent_type VARCHAR(48) NOT NULL, scope VARCHAR(128) DEFAULT 'course', "
+            "status VARCHAR(16) DEFAULT 'waiting', priority INTEGER DEFAULT 50, "
+            "dependencies JSON, input_fingerprint VARCHAR(64) DEFAULT '', attempt INTEGER DEFAULT 0, "
+            "error TEXT DEFAULT '', started_at DATETIME, finished_at DATETIME, created_at DATETIME)",
+            "CREATE INDEX IF NOT EXISTS ix_agent_tasks_job_id ON agent_tasks(job_id)",
+            "CREATE INDEX IF NOT EXISTS ix_agent_tasks_course_id ON agent_tasks(course_id)",
+            "CREATE INDEX IF NOT EXISTS ix_agent_tasks_task_key ON agent_tasks(task_key)",
+            "CREATE INDEX IF NOT EXISTS ix_agent_tasks_status ON agent_tasks(status)",
+            "CREATE INDEX IF NOT EXISTS ix_agent_tasks_agent_type ON agent_tasks(agent_type)",
+            "CREATE INDEX IF NOT EXISTS ix_agent_tasks_input_fingerprint ON agent_tasks(input_fingerprint)",
+            "CREATE TABLE IF NOT EXISTS agent_artifacts ("
+            "id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL REFERENCES build_jobs(id), "
+            "course_id INTEGER NOT NULL REFERENCES courses(id), "
+            "task_id INTEGER NOT NULL REFERENCES agent_tasks(id), artifact_key VARCHAR(128) NOT NULL, "
+            "artifact_type VARCHAR(48) NOT NULL, version INTEGER DEFAULT 1, payload JSON, "
+            "confidence FLOAT DEFAULT 1.0, input_artifacts JSON, created_at DATETIME)",
+            "CREATE INDEX IF NOT EXISTS ix_agent_artifacts_job_id ON agent_artifacts(job_id)",
+            "CREATE INDEX IF NOT EXISTS ix_agent_artifacts_course_id ON agent_artifacts(course_id)",
+            "CREATE INDEX IF NOT EXISTS ix_agent_artifacts_task_id ON agent_artifacts(task_id)",
+            "CREATE INDEX IF NOT EXISTS ix_agent_artifacts_artifact_key ON agent_artifacts(artifact_key)",
+            "CREATE INDEX IF NOT EXISTS ix_agent_artifacts_artifact_type ON agent_artifacts(artifact_type)",
+        ],
+    ),
 ]
 
 

@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import os
 from io import BytesIO
+from threading import RLock
 
 OCR_LANG = "chi_sim+eng"
 _RAPID_ENGINE = None
+_RAPID_V3_ENGINE = None
+_OCR_LOCK = RLock()
 
 
 def _pil_image(image):
@@ -44,16 +47,26 @@ def _pytesseract_available() -> bool:
         return False
 
 
+def _rapidocr_v3_available() -> bool:
+    try:
+        import rapidocr  # noqa: F401
+        import onnxruntime  # noqa: F401
+
+        return True
+    except Exception:
+        return False
+
+
 def selected_engine() -> str | None:
     """返回当前可用的 OCR 引擎名；显式设置 OCR_ENGINE=none 可关闭。"""
     forced = os.environ.get("OCR_ENGINE", "").strip().lower()
     if forced in {"none", "off", "0", "false"}:
         return None
     if forced:
-        if forced in {"rapidocr", "pytesseract"} and _available(forced):
+        if forced in {"rapidocr", "rapidocr_v3", "pytesseract"} and _available(forced):
             return forced
         return None
-    for candidate in ("rapidocr", "pytesseract"):
+    for candidate in ("rapidocr", "rapidocr_v3", "pytesseract"):
         if _available(candidate):
             return candidate
     return None
@@ -62,6 +75,8 @@ def selected_engine() -> str | None:
 def _available(name: str) -> bool:
     if name == "rapidocr":
         return _rapidocr_available()
+    if name == "rapidocr_v3":
+        return _rapidocr_v3_available()
     if name == "pytesseract":
         return _pytesseract_available()
     return False
@@ -117,6 +132,26 @@ def _rapidocr_lines(image) -> list[dict]:
                 confidence = None
         lines.append({"text": text, "bbox": bbox, "confidence": confidence})
     return lines
+
+
+def _rapidocr_v3_lines(image) -> list[dict]:
+    global _RAPID_V3_ENGINE
+    from rapidocr import RapidOCR
+    import numpy as np
+
+    if _RAPID_V3_ENGINE is None:
+        # Default OCR models are bundled with the package. Cap ONNX threads
+        # so a long video does not monopolize the API machine.
+        _RAPID_V3_ENGINE = RapidOCR(params={"EngineConfig.onnxruntime.intra_op_num_threads": 2,
+                                            "EngineConfig.onnxruntime.inter_op_num_threads": 2})
+    result = _RAPID_V3_ENGINE(np.asarray(_pil_image(image))[:, :, ::-1].copy())
+    boxes = getattr(result, "boxes", None)
+    texts = getattr(result, "txts", None)
+    scores = getattr(result, "scores", None)
+    if boxes is None or texts is None or scores is None:
+        return []
+    return [{"text": str(text).strip(), "bbox": _box_bbox(np.asarray(box).tolist()), "confidence": float(score)}
+            for box, text, score in zip(boxes, texts, scores) if str(text).strip()]
 
 
 def _pytesseract_lines(image) -> list[dict]:
@@ -190,12 +225,15 @@ def ocr_image(image) -> dict:
     if engine is None:
         return {"engine": None, "lines": []}
     try:
-        if engine == "rapidocr":
-            lines = _rapidocr_lines(image)
-        elif engine == "pytesseract":
-            lines = _pytesseract_lines(image)
-        else:
-            lines = []
+        with _OCR_LOCK:
+            if engine == "rapidocr":
+                lines = _rapidocr_lines(image)
+            elif engine == "rapidocr_v3":
+                lines = _rapidocr_v3_lines(image)
+            elif engine == "pytesseract":
+                lines = _pytesseract_lines(image)
+            else:
+                lines = []
     except Exception:  # noqa: BLE001
         return {"engine": None, "lines": []}
     return {"engine": engine, "lines": lines}

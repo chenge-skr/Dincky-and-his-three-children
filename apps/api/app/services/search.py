@@ -862,7 +862,7 @@ def resume_missing_stages(db: Session, course) -> dict:
     }
 
 
-def build_from_search(db: Session, course) -> dict:
+def build_from_search(db: Session, course, discovery: dict | None = None) -> dict:
     """无资料时：检索 → 解析大纲 → 多源对账 → 建概念/关卡/证据。"""
     existing = db.query(Concept).filter_by(course_id=course.id).all()
     if existing:
@@ -874,7 +874,11 @@ def build_from_search(db: Session, course) -> dict:
             return {"status": "skip", "concepts": 0, "sources": 0, "diffs": 0}
         return resume_missing_stages(db, course)
     provider = get_provider()
-    queries, sources = search_outline(course.subject, provider)
+    if discovery is None:
+        queries, sources = search_outline(course.subject, provider)
+    else:
+        queries = discovery.get("queries") or []
+        sources = discovery.get("sources") or []
     if not sources:
         course.build_steps = [
             {
@@ -901,13 +905,18 @@ def build_from_search(db: Session, course) -> dict:
         db.commit()
         return {"status": "no_source", "concepts": 0, "sources": 0, "diffs": 0}
 
-    concepts, diffs = reconcile(sources)
-    raw_total = len(concepts)
-    if len(concepts) > 12:
-        concepts = concepts[:12]
-        kept = {c["name"] for c in concepts}
-        diffs = [d for d in diffs if d["concept"] in kept]
-    if llm.enabled() and concepts:
+    if discovery is not None:
+        concepts = discovery.get("concepts") or []
+        diffs = discovery.get("diffs") or []
+        raw_total = int(discovery.get("raw_total") or len(concepts))
+    else:
+        concepts, diffs = reconcile(sources)
+        raw_total = len(concepts)
+        if len(concepts) > 12:
+            concepts = concepts[:12]
+            kept = {c["name"] for c in concepts}
+            diffs = [d for d in diffs if d["concept"] in kept]
+    if discovery is None and llm.enabled() and concepts:
         sections = [
             {"name": c["name"], "body": " ".join(c["bodies"])} for c in concepts
         ]
@@ -943,7 +952,7 @@ def build_from_search(db: Session, course) -> dict:
             concepts = [
                 {**c, "source_names": [c["name"]], "prereq_names": []} for c in concepts
             ]
-    else:
+    elif discovery is None:
         concepts = [
             {**c, "source_names": [c["name"]], "prereq_names": []} for c in concepts
         ]
@@ -986,6 +995,17 @@ def build_from_search(db: Session, course) -> dict:
         for src_code in edges:
             db.add(ConceptEdge(course_id=course.id, src=src_code, dst=f"s{i + 1}"))
     db.flush()
+
+    agent_job = (
+        db.query(BuildJob)
+        .filter(BuildJob.course_id == course.id, BuildJob.status.in_(["waiting", "running"]))
+        .order_by(BuildJob.id.desc())
+        .first()
+    )
+    if not agent_job:
+        agent_job = BuildJob(course_id=course.id, status="running", phase="content_agents")
+        db.add(agent_job)
+        db.flush()
 
     order = 0
     questions_total = 0
@@ -1080,13 +1100,11 @@ def build_from_search(db: Session, course) -> dict:
             order += 1
         order += 1
         if llm.enabled():
-            result = generation.author_stage(
-                db,
-                course,
-                stage,
-                concept,
-                ev_payloads,
-                2,
+            # 每个知识点内部：证据策展 → 讲解/例题/测评并行 → 独立审查 → 单写入发布。
+            from .agents.concept_team import run_concept_team
+
+            result = run_concept_team(
+                db, agent_job, course, stage, concept, ev_payloads, 2
             )
             questions_total += result["questions"]
             if result["authored"]:

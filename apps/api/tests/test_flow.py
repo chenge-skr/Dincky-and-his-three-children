@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app.core.db import Base, SessionLocal, engine
 from app.main import app
-from app.models.entities import Question
+from app.models.entities import AgentTask, Question
 
 
 @pytest.fixture(scope="module")
@@ -900,19 +900,10 @@ def test_llm_generation_creates_questions(client, monkeypatch):
 def test_solver_conflict_triggers_rule_debate(client, monkeypatch):
     from io import BytesIO
 
-    from app.services import debate, llm
+    from app.services import llm
     from pptx import Presentation
 
     monkeypatch.setattr(llm, "enabled", lambda: True)
-    calls = {"debate": 0}
-    original = debate.run
-
-    def wrapped(db, question, solver_answer=None):
-        calls["debate"] += 1
-        return original(db, question, solver_answer=solver_answer)
-
-    monkeypatch.setattr(debate, "run", wrapped)
-
     def fake(system, user, timeout=40.0):
         if "课程设计" in system:
             return {"concepts": []}
@@ -956,7 +947,13 @@ def test_solver_conflict_triggers_rule_debate(client, monkeypatch):
         },
     )
     assert upload.status_code == 200, upload.text
-    assert calls["debate"] == 1
+    with SessionLocal() as db:
+        debate_tasks = (
+            db.query(AgentTask)
+            .filter_by(course_id=course["id"], agent_type="DebateAgent", status="done")
+            .all()
+        )
+        assert debate_tasks
     payloads = []
     for _ in range(5):
         cur = client.get(f"/courses/{course['id']}/current").json()

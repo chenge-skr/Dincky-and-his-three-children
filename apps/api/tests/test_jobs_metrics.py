@@ -52,6 +52,19 @@ def test_async_build_progress_and_traces(client):
     traces = client.get(f"/courses/{cid}/traces").json()["events"]
     assert any(e["agent"] == "Orchestrator" and e["phase"] == "queue" for e in traces)
     assert any(e["agent"] == "Scout" for e in traces)
+    assert any(e["agent"] == "RequirementAnalyst" for e in traces)
+    assert any(e["agent"] == "KnowledgeArchitect" for e in traces)
+    graph = client.get(f"/courses/{cid}/agents")
+    assert graph.status_code == 200, graph.text
+    tasks = graph.json()["tasks"]
+    assert tasks
+    assert all(task["status"] == "done" for task in tasks)
+    assert sum(task["agent_type"] == "SourceAnalyst" for task in tasks) == 2
+    source_tasks = [task for task in tasks if task["agent_type"] == "SourceAnalyst"]
+    assert all(task["dependencies"] == ["source-candidates"] for task in source_tasks)
+    architect = next(task for task in tasks if task["agent_type"] == "KnowledgeArchitect")
+    assert len(architect["dependencies"]) == 2
+    assert architect["artifact_type"] == "concept_graph_proposal"
     concepts = client.get(f"/courses/{cid}/concepts").json()["concepts"]
     assert concepts
 
@@ -147,6 +160,9 @@ def test_metrics_endpoint(client):
     assert "questions" in data
     assert "qa" in data
     assert "search_cache" in data
+    assert "agents" in data
+    assert "tasks" in data["agents"]
+    assert "artifacts" in data["agents"]
     assert "generated_at" in data
     assert "hits" in data["search_cache"]
     assert client.get("/health/metrics").status_code == 200
@@ -158,7 +174,11 @@ def test_migrations_are_idempotent():
     from app.core.migrations import run_migrations
 
     engine = create_engine("sqlite://")
-    assert {"0001_baseline", "0002_content_review"} <= set(run_migrations(engine))
+    assert {
+        "0001_baseline",
+        "0002_content_review",
+        "0003_multiagent_control_plane",
+    } <= set(run_migrations(engine))
     assert run_migrations(engine) == []
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM schema_migrations")).scalar() == 2
+        assert conn.execute(text("SELECT COUNT(*) FROM schema_migrations")).scalar() == 3

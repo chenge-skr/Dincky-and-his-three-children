@@ -31,6 +31,14 @@ export default function Build() {
         ? 1500
         : false,
   });
+  const agents = useQuery({
+    queryKey: ["agents", id],
+    queryFn: () => api.agents(id),
+    refetchInterval: () =>
+      build.data && build.data.status !== "ready" && build.data.status !== "failed"
+        ? 1000
+        : false,
+  });
   const retry = useMutation({
     mutationFn: () => api.retryBuild(id),
     onSuccess: () => {
@@ -170,6 +178,42 @@ export default function Build() {
             <div key={t.id} className="flex gap-2 rounded-xl border border-slate-200 bg-white p-3 text-[11px]">
               <span className="w-16 shrink-0 font-medium text-slate-500">{t.agent}</span>
               <span className="text-slate-600">{t.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {agents.data && agents.data.tasks.length > 0 && (
+        <div className="mt-6 space-y-2">
+          <p className="px-1 text-[11px] text-slate-400">Agent 任务图</p>
+          {agents.data.tasks.map((task) => (
+            <div key={task.id} className="rounded-xl border border-slate-200 bg-white p-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-medium text-slate-700">{task.agent_type}</p>
+                  <p className="truncate text-[10px] text-slate-400">{task.scope}</p>
+                </div>
+                <span
+                  className={`rounded-full px-2 py-1 text-[10px] ${
+                    task.status === "done"
+                      ? "bg-emerald-50 text-emerald-700"
+                      : task.status === "failed"
+                        ? "bg-red-50 text-red-700"
+                        : task.status === "running"
+                          ? "bg-blue-50 text-blue-700"
+                          : "bg-slate-100 text-slate-500"
+                  }`}
+                >
+                  {task.status === "done" ? "完成" : task.status === "running" ? "运行中" : task.status === "failed" ? "失败" : "等待"}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-slate-400">
+                {task.artifact_type && <span>产物：{task.artifact_type}</span>}
+                {task.confidence != null && <span>置信度：{Math.round(task.confidence * 100)}%</span>}
+                {task.elapsed_ms != null && <span>{task.elapsed_ms} ms</span>}
+                {task.dependencies.length > 0 && <span>依赖 {task.dependencies.length} 个任务</span>}
+              </div>
+              {task.error && <p className="mt-2 text-[10px] text-red-600">{task.error}</p>}
             </div>
           ))}
         </div>

@@ -7,3 +7,11 @@ pymupdf>=1.24
 # OCR 二选一；RapidOCR 还会带来 numpy/onnxruntime 等较大依赖
 # rapidocr-onnxruntime>=1.4
 # pytesseract>=0.3.10
+
+# 视频处理（需要本机 ffmpeg / ffprobe；模型权重通过 VIDEO_*_MODEL 配置）。
+# Python 3.13 使用新版 rapidocr + onnxruntime。
+# rapidocr>=3.0
+# onnxruntime>=1.17
+# faster-whisper>=1.1
+# torch>=2.0
+# transformers>=4.40

@@ -1,5 +1,7 @@
 from .entities import (  # noqa: F401
     Ability,
+    AgentArtifact,
+    AgentTask,
     Attempt,
     BuildEvent,
     BuildJob,

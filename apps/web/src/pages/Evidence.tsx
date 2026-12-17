@@ -19,7 +19,8 @@ export default function Evidence() {
   const pageH = ev.page_h ?? 842;
   const locator = ev.locator ?? {};
   const isWeb = locator.kind === "web";
-  const isDocument = !isWeb && ev.page == null && Boolean(locator.kind);
+  const isVideo = locator.kind === "video_frame" || locator.kind === "video_cue";
+  const isDocument = !isWeb && !isVideo && ev.page == null && Boolean(locator.kind);
   const documentKind: Record<string, string> = {
     docx: "Word 文档",
     doc: "Word 文档",
@@ -38,9 +39,9 @@ export default function Evidence() {
       <button onClick={() => navigate(-1)} className="text-sm text-slate-500">
         ← 返回
       </button>
-      <h1 className="mt-3 text-lg font-semibold text-slate-900">讲义原文定位</h1>
+      <h1 className="mt-3 text-lg font-semibold text-slate-900">{isVideo ? "视频证据定位" : "讲义原文定位"}</h1>
       <p className="mt-1 text-xs text-slate-500">
-        {isWeb
+        {isVideo ? `视频来源 · ${((ev.t_start ?? 0) / 1000).toFixed(1)} 秒` : isWeb
           ? "网页来源 · 引用定位到句子锚点"
           : ev.page != null
             ? `第 ${ev.page} 页 · 引用已经定位到页内那一块`
@@ -49,7 +50,14 @@ export default function Evidence() {
               : "来源定位"}
       </p>
 
-      {isWeb ? (
+      {isVideo ? (
+        <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3">
+          <p className="text-xs text-slate-600">{ev.resource_title}</p>
+          {ev.image_url && <div className="relative mt-3"><img src={ev.image_url} alt="视频原始画面" className="block w-full" />
+            {ev.bbox?.length === 4 && <div className="absolute border-2 border-blue-600 bg-blue-400/10" style={{ left: `${ev.bbox[0] * 100}%`, top: `${ev.bbox[1] * 100}%`, width: `${(ev.bbox[2] - ev.bbox[0]) * 100}%`, height: `${(ev.bbox[3] - ev.bbox[1]) * 100}%` }} />}</div>}
+          {ev.resource_url && <video controls playsInline preload="metadata" src={`${ev.resource_url}#t=${(ev.t_start ?? 0) / 1000}`} className="mt-3 w-full rounded-lg" />}
+        </div>
+      ) : isWeb ? (
         <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow">
           <p className="text-[11px] text-slate-400">来源</p>
           <p className="mt-1 text-sm font-medium text-slate-800">

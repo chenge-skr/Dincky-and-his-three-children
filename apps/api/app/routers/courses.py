@@ -21,6 +21,8 @@ from ..models.entities import (
 from ..schemas import (
     BuildOut,
     BuildStep,
+    AgentGraphOut,
+    AgentTaskOut,
     ConceptOut,
     ConceptPlan,
     ConceptsOut,
@@ -64,7 +66,8 @@ from ..services.catalog import (
 from ..services.planner import build_plan
 from ..services.progress import payload as today_payload, plan_for_today, today_row
 from ..services import search as search_service
-from ..services import course_admin, jobs, scheduler, terms as terms_service
+from ..services.agents.build_pipeline import build_from_search as multiagent_build
+from ..services import course_admin, jobs, scheduler, video_jobs, terms as terms_service
 from ..services import reviews as reviews_service
 from ..services import report as report_service
 from ..services import content_review
@@ -76,6 +79,7 @@ from ..services.scoring import (
     mastery_for,
 )
 from ..models.entities import Stage
+from ..models.entities import AgentArtifact, AgentTask
 
 router = APIRouter()
 
@@ -124,7 +128,7 @@ def create_course(body: CourseCreate, db: Session = Depends(get_db)):
             search_service.mark_failed(db, course.id, str(exc))
         return course
     try:
-        search_service.build_from_search(db, course)
+        multiagent_build(db, course)
     except Exception as exc:  # noqa: BLE001
         search_service.mark_failed(db, course.id, str(exc))
     return course
@@ -140,7 +144,7 @@ def search_build(course_id: int, background: bool = False, db: Session = Depends
         if not jobs.enqueue_search_build(db, course):
             return SearchBuildOut(status="running", concepts=0, sources=0, diffs=0)
         return SearchBuildOut(status="queued", concepts=0, sources=0, diffs=0)
-    result = search_service.build_from_search(db, course)
+    result = multiagent_build(db, course)
     return SearchBuildOut(
         status=result["status"],
         concepts=result.get("concepts", 0),
@@ -204,7 +208,7 @@ def get_goal(course_id: int, db: Session = Depends(get_db)):
 def delete_course(course_id: int, db: Session = Depends(get_db)):
     """删除主题及其题目、进度、上传文件、构建任务和缓存，不可恢复。"""
     _get_course(db, course_id)
-    if jobs.is_active(course_id):
+    if jobs.is_active(course_id) or video_jobs.is_active(course_id):
         raise HTTPException(
             409,
             "这个主题正在后台构建，暂时不能删除；请等构建结束后再试",
@@ -280,6 +284,49 @@ def retry_build(course_id: int, db: Session = Depends(get_db)):
     if not jobs.enqueue_search_build(db, course):
         raise HTTPException(409, "构建任务正在进行")
     return get_build(course_id, db)
+
+
+@router.get("/{course_id}/agents", response_model=AgentGraphOut)
+def get_agent_graph(course_id: int, db: Session = Depends(get_db)):
+    """返回真实 Agent DAG、运行状态和黑板产物摘要。"""
+    _get_course(db, course_id)
+    job = jobs.latest_job(db, course_id)
+    if not job:
+        return AgentGraphOut(course_id=course_id, job_id=None, tasks=[])
+    rows = (
+        db.query(AgentTask)
+        .filter_by(job_id=job.id)
+        .order_by(AgentTask.priority.desc(), AgentTask.id)
+        .all()
+    )
+    tasks = []
+    for row in rows:
+        artifact = (
+            db.query(AgentArtifact)
+            .filter_by(task_id=row.id)
+            .order_by(AgentArtifact.version.desc())
+            .first()
+        )
+        elapsed_ms = None
+        if row.started_at and row.finished_at:
+            elapsed_ms = max(0, int((row.finished_at - row.started_at).total_seconds() * 1000))
+        tasks.append(
+            AgentTaskOut(
+                id=row.id,
+                task_key=row.task_key,
+                agent_type=row.agent_type,
+                scope=row.scope,
+                status=row.status,
+                priority=row.priority,
+                dependencies=row.dependencies or [],
+                attempt=row.attempt,
+                error=row.error or "",
+                artifact_type=artifact.artifact_type if artifact else None,
+                confidence=artifact.confidence if artifact else None,
+                elapsed_ms=elapsed_ms,
+            )
+        )
+    return AgentGraphOut(course_id=course_id, job_id=job.id, tasks=tasks)
 
 
 @router.get("/{course_id}/plan", response_model=PlanOut)
@@ -593,6 +640,10 @@ def _evidence_out(db: Session, evidence: Evidence) -> EvidenceOut:
             )
         page_w = meta.get("page_w")
         page_h = meta.get("page_h")
+    if resource and resource.kind == "video" and (evidence.locator or {}).get("kind") == "video_frame":
+        locator = evidence.locator or {}
+        if locator.get("generation") and locator.get("frame_file"):
+            image_url = f"/api/courses/{evidence.course_id}/videos/{resource.id}/frames/{locator['generation']}/{locator['frame_file']}"
     return EvidenceOut(
         id=evidence.id,
         concept_code=evidence.concept_code,
@@ -604,7 +655,10 @@ def _evidence_out(db: Session, evidence: Evidence) -> EvidenceOut:
         page_h=page_h,
         locator=evidence.locator or {},
         resource_title=resource.title if resource else None,
-        resource_url=resource.url if resource else None,
+        resource_url=(f"/api/courses/{evidence.course_id}/videos/{resource.id}/media" if resource.kind == "video" and resource.license == "user-upload" else resource.url) if resource else None,
+        resource_id=resource.id if resource else None,
+        t_start=evidence.t_start,
+        t_end=evidence.t_end,
     )
 
 
@@ -615,7 +669,7 @@ def list_evidences(course_id: int, db: Session = Depends(get_db)):
         db.query(Evidence)
         .filter(
             Evidence.course_id == course_id,
-            or_(Evidence.page.isnot(None), Evidence.t_start.is_(None)),
+            or_(Evidence.page.isnot(None), Evidence.t_start.is_(None), Evidence.locator["kind"].as_string().in_(["video_frame", "video_cue"])),
         )
         .order_by(Evidence.page, Evidence.id)
         .all()

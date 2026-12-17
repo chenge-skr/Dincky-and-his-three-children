@@ -1,7 +1,11 @@
+import hashlib
+import os
+import tempfile
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -11,11 +15,45 @@ from ..models.entities import Course, Evidence, Resource
 from ..schemas import ResourceOut, ResourcesOut, UploadOut
 from ..services.resources import resource_available
 from ..services.uploads import ALLOWED_EXTS, ingest_file
+from ..services import video_jobs
 
 router = APIRouter()
 
 MAX_BYTES = 200 * 1024 * 1024
 MAX_TEXT_BYTES = 20 * 1024 * 1024
+
+
+async def _upload_video(db: Session, course_id: int, file: UploadFile) -> UploadOut:
+    directory = video_jobs.UPLOADS / str(course_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    limit = int(os.environ.get("VIDEO_UPLOAD_MAX_BYTES", str(1024 * 1024 * 1024)))
+    digest = hashlib.sha256()
+    total = 0
+    with tempfile.NamedTemporaryFile(dir=directory, suffix=".upload", delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > limit:
+                    raise HTTPException(413, "视频文件太大")
+                digest.update(chunk)
+                stream.write(chunk)
+            if not total:
+                raise HTTPException(422, "文件为空")
+            stream.close()
+            resource, deduplicated = await run_in_threadpool(video_jobs.register, db, course_id, file.filename or "video.mp4", temporary, digest.hexdigest())
+            await run_in_threadpool(video_jobs.enqueue, db, resource)
+        finally:
+            stream.close()
+            temporary.unlink(missing_ok=True)
+    count = _evidence_count(db, resource.id)
+    return UploadOut(resource=ResourceOut(id=resource.id, kind="video", title=resource.title,
+                     evidences=count, parser="video-index", note=(resource.meta or {}).get("note"),
+                     license=resource.license, load_status=resource.load_status, available=True),
+                     evidences=count, matched={}, unmatched=0, deduplicated=deduplicated)
 
 
 def _evidence_count(db: Session, resource_id: int) -> int:
@@ -38,6 +76,8 @@ async def upload_resource(
             422,
             "支持 PDF、Word（doc/docx）、PPT/PPTX、Markdown、TXT、HTML、CSV、Excel（xls/xlsx）和 MP4/MOV/WEBM/MKV",
         )
+    if suffix in {".mp4", ".mov", ".webm", ".mkv"}:
+        return await _upload_video(db, course_id, file)
     limit = MAX_BYTES if suffix in {".mp4", ".mov", ".webm", ".mkv"} else MAX_TEXT_BYTES
     # 分块读取，超限立刻拒绝，避免先把超大文件整块读进内存。
     chunks: list[bytes] = []

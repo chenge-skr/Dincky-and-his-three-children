@@ -5,6 +5,8 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from ..models.entities import (
+    AgentArtifact,
+    AgentTask,
     BuildJob,
     DebateSession,
     Evidence,
@@ -52,6 +54,13 @@ def snapshot(db: Session) -> dict:
     qa_messages = [m for m in messages if (m.meta or {}).get("kind") == "qa"]
     declined = sum(1 for m in qa_messages if (m.meta or {}).get("declined"))
 
+    agent_tasks = db.query(AgentTask).all()
+    agent_status: dict[str, int] = {}
+    agent_types: dict[str, int] = {}
+    for task in agent_tasks:
+        agent_status[task.status] = agent_status.get(task.status, 0) + 1
+        agent_types[task.agent_type] = agent_types.get(task.agent_type, 0) + 1
+
     return {
         "generated_at": utcnow().isoformat(),
         "build_jobs": {
@@ -75,6 +84,12 @@ def snapshot(db: Session) -> dict:
             "with_repair_log": with_repair_log,
         },
         "debates": db.query(DebateSession).count(),
+        "agents": {
+            "tasks": len(agent_tasks),
+            "by_status": agent_status,
+            "by_type": agent_types,
+            "artifacts": db.query(AgentArtifact).count(),
+        },
         "qa": {
             "messages": len(qa_messages),
             "declined": declined,

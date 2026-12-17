@@ -89,11 +89,16 @@ OFFLINE_MODE=1
 | GET | `/courses/{id}/concepts` | 知识点列表 |
 | GET | `/courses/{id}/evidences` | 证据列表（带 page/bbox/locator） |
 | GET | `/courses/{id}/traces` | 多智能体构建轨迹 |
+| GET | `/courses/{id}/agents` | Agent DAG、依赖、状态、置信度、耗时与产物类型 |
 | GET | `/courses/{id}/diffs` | 多来源差异 |
 | POST | `/courses/{id}/search-build` | 手动触发无资料搜索建课（`?background=true` 走后台） |
 | GET | `/courses/{id}/videos` | 课内视频列表 |
 | GET | `/videos/{rid}/cues` | 字幕（句级时间戳） |
 | POST | `/courses/{id}/videos/ask` | 暂停提问，返回带引用的回答 |
+| POST | `/courses/{id}/videos/{rid}/index` | 为本地上传视频重新分析 |
+| GET | `/courses/{id}/videos/{rid}/timeline` | 真实抽帧时间、语义片段、稀疏关联与知识锚点 |
+| GET | `/courses/{id}/videos/{rid}/media` | 本地视频播放（支持 HTTP Range） |
+| GET | `/courses/{id}/videos/{rid}/frames/{generation}/{filename}` | 可核对的真实帧图 |
 | POST | `/courses/{id}/resources/upload` | 上传 PDF，解析并匹配知识点 |
 | GET | `/courses/{id}/resources` | 已上传资料列表 |
 | GET | `/courses/{id}/questions` | 题目列表 |
@@ -114,7 +119,8 @@ OFFLINE_MODE=1
 
 ## 后台建课与运行参数
 
-- `POST /courses` 传 `async_build: true`，或 `POST /courses/{id}/search-build?background=true`，会复用 `BuildJob/BuildEvent` 在后台执行；`GET /courses/{id}/build` 轮询 `job_status/job_phase/job_error/retryable`，失败可 `POST /courses/{id}/build/retry`。
+- `POST /courses` 传 `async_build: true`，或 `POST /courses/{id}/search-build?background=true`，会创建持久化 `AgentTask/AgentArtifact` DAG 并复用 `BuildJob/BuildEvent` 在后台执行；`GET /courses/{id}/build` 轮询任务状态，`GET /courses/{id}/agents` 查看独立 Agent 及依赖，失败可 `POST /courses/{id}/build/retry`。
+- 上传资料同样进入 SourceAnalyst → EvidenceCurator → 内容 Agent 小组；课内问答和答题反馈分别记录 Tutor/GapScout 与 Coach 结构化 Agent 产物，不保存隐藏推理过程。
 - 搜索链保持“在线 key → 离线语料 → 免 key”，新增 TTL 缓存与最小请求间隔：`SEARCH_CACHE_TTL_SECONDS`、`SEARCH_MIN_INTERVAL_MS`。
 - 可选 OCR：安装 `rapidocr-onnxruntime` 或 `pytesseract` 后启用；`OCR_ENGINE=none` 可关闭。未安装时保持降级，不伪造文本/坐标。
 - 指标：`GET /metrics`（或 `/health/metrics`）。

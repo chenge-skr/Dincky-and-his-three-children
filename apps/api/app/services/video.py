@@ -46,7 +46,18 @@ def ask(
     resource: Resource,
     t_ms: int,
     question: str,
+    bbox: list[float] | None = None,
 ) -> dict:
+    from . import video_jobs, video_retrieval
+
+    index = video_jobs.load_index(resource)
+    if index:
+        return video_retrieval.ask_indexed(db, resource, index, t_ms, question, bbox)
+    if resource.license == "user-upload":
+        state = (resource.meta or {}).get("video_index") or {}
+        return {"mode": "preset", "declined": True,
+                "answer": "视频分析尚未完成或没有可核验索引，待分析完成后再提问。", "citations": [],
+                "trace": [{"stage": state.get("phase", "unindexed"), "sufficient": False}]}
     frame = _frame_at(db, resource.id, t_ms)
     cues = _cues_before(db, resource.id, t_ms)
 
@@ -98,7 +109,8 @@ def ask(
         user = f"问题：{question}\n暂停位置：{mmss(t_ms)}\n证据：\n{evidence_text}"
         model_answer = llm.chat(system, user)
         if model_answer:
-            return {"mode": "model", "declined": False, "answer": model_answer, "citations": citations}
+            refused = bool(video_retrieval.UNCERTAIN.search(model_answer))
+            return {"mode": "model", "declined": refused, "answer": model_answer, "citations": citations}
 
     if not answer:
         frame_text = frame.text if frame else "（这一帧没有可读文字）"

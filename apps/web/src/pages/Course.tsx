@@ -5,6 +5,7 @@ import Radar from "../components/Radar";
 import { useState } from "react";
 import type { UploadResult } from "../api/types";
 import OfflineBanner from "../components/OfflineBanner";
+import VideoLibrary from "../components/VideoLibrary";
 
 const MODE_LABEL: Record<string, string> = { fast: "速成", steady: "稳扎稳打", deep: "厚积薄发" };
 
@@ -46,7 +47,7 @@ export default function Course() {
     },
     onSuccess: ({ count, results, failures }) => {
       const details = results.slice(0, 3).map((res) => {
-        if (res.resource.kind === "video") return `${res.resource.title}：视频已登记`;
+        if (res.resource.kind === "video") return `${res.resource.title}：视频已进入分析队列`;
         return (
           `${res.resource.title}：${res.evidences} 段` +
           (res.deduplicated ? "（已去重）" : res.incremental ? "（增量更新）" : "") +
@@ -60,6 +61,7 @@ export default function Course() {
       );
       queryClient.invalidateQueries({ queryKey: ["coverage", id] });
       queryClient.invalidateQueries({ queryKey: ["resources", id] });
+      queryClient.invalidateQueries({ queryKey: ["videos", id] });
       queryClient.invalidateQueries({ queryKey: ["plan", id] });
       queryClient.invalidateQueries({ queryKey: ["stages", id] });
       queryClient.invalidateQueries({ queryKey: ["current", id] });
@@ -354,6 +356,7 @@ export default function Course() {
             )}
           </div>
           {uploadMsg && <p className="mt-2 text-[11px] text-blue-600">{uploadMsg}</p>}
+          <VideoLibrary courseId={id} />
         </section>
           </div>
 

@@ -6,6 +6,18 @@ from sqlalchemy.orm import Session
 from ..models.entities import Card, Concept, Course, Question, Stage
 
 
+def question_help(question: Question, level: int) -> str:
+    hint = (question.hints or {}).get(str(level))
+    if isinstance(hint, list):
+        return "\n".join(f"{i + 1}. {step}" for i, step in enumerate(hint))
+    if isinstance(hint, str) and hint.strip():
+        return hint
+    return (
+        "先回到题干，圈出已知条件与要求的目标；再对照本关讲义里的定义和步骤，"
+        "逐条检查自己卡在哪一步，不要直接猜结论。"
+    )
+
+
 def estimate_stage_minutes(cards: list[Card]) -> int:
     """按实际卡片内容估算关卡时长；不能用原始 PPT 页数直接乘 3 分钟。"""
     total = 0.0

@@ -1,4 +1,5 @@
 """本轮补齐项的行为测试：目标绑定、事件幂等、每日计划、覆盖跳过、问答信号、任务记录。"""
+import json
 import pytest
 from fastapi.testclient import TestClient
 
@@ -115,6 +116,51 @@ def test_two_distinct_qa_marks_stage_focus(client):
         assert state is not None
         assert stage is not None
         assert stage.status == "qa_focus"
+
+
+def test_learning_tutor_context_stream_and_assisted_answer(client, monkeypatch):
+    monkeypatch.setenv("OFFLINE_MODE", "1")
+    cid = _new_course(client)
+    current = client.get(f"/courses/{cid}/current").json()["card"]
+    response = client.post(f"/courses/{cid}/messages/stream", json={"question": "这里没懂，请再解释一下", "card_id": current["id"]})
+    assert response.status_code == 200
+    events = [json.loads(line) for line in response.text.splitlines() if line.strip()]
+    assert events[0]["type"] == "status"
+    reply = events[-1]["data"]
+    assert reply["card_id"] == current["id"] and reply["help_level"] == 0
+    assert not reply["declined"] and reply["citations"]
+
+    payload = _current_question(client, cid)
+    assert payload
+    card = client.get(f"/courses/{cid}/current").json()["card"]
+    response = client.post(f"/courses/{cid}/messages", json={"question": "请分步引导我", "card_id": card["id"], "help_level": 2})
+    assert response.status_code == 200
+    result = response.json()
+    assert not result["declined"] and result["help_level"] == 2
+    with SessionLocal() as db:
+        assert db.get(StudyState, cid).pending_help_level == 2
+    right, _ = _answer_options(payload["question_id"])
+    attempt = client.post(f"/courses/{cid}/events", json={"type": "answer", "question_id": payload["question_id"], "selected": right}).json()
+    assert attempt["correct"] and attempt["independent"] is False
+    follow_up = client.post(f"/courses/{cid}/messages", json={"question": "为什么？", "card_id": card["id"]})
+    assert follow_up.status_code == 200 and follow_up.json()["help_level"] == 0
+    history = client.get(f"/courses/{cid}/messages").json()["messages"]
+    assert any(row["role"] == "assistant" and row["meta"].get("card_id") == card["id"] and row["meta"].get("help_level") == 2 for row in history)
+
+    other = _new_course(client)
+    foreign = client.get(f"/courses/{other}/current").json()["card"]["id"]
+    assert client.post(f"/courses/{cid}/messages", json={"question": "这里是什么", "card_id": foreign}).status_code == 409
+
+
+def test_learning_tutor_validates_contextual_model_quote(monkeypatch):
+    from app.services.agents import workers
+
+    monkeypatch.setattr(workers.llm, "enabled", lambda: True)
+    payload = {"question": "为什么要除以它？", "learning_context": "条件概率公式", "citations": [{"evidence_id": 1, "text": "条件概率缩小了样本空间。"}]}
+    monkeypatch.setattr(workers.llm, "chat_json", lambda *args, **kwargs: {"answer": "因为样本空间缩小了。[1]", "declined": False, "references": [{"index": 1, "quote": "不存在的原文"}]})
+    assert workers.TutorAgent().execute(payload).payload["mode"] == "preset"
+    monkeypatch.setattr(workers.llm, "chat_json", lambda *args, **kwargs: {"answer": "因为样本空间缩小了。[1]", "declined": False, "references": [{"index": 1, "quote": "缩小了样本空间"}]})
+    assert workers.TutorAgent().execute(payload).payload["mode"] == "model"
 
 
 def test_mastery_uses_first_evidence_per_question(client):

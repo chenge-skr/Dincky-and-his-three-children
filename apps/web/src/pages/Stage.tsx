@@ -5,6 +5,7 @@ import { api } from "../api/client";
 import type { EventResponse } from "../api/types";
 import VideoPlayer from "../components/VideoPlayer";
 import OfflineBanner from "../components/OfflineBanner";
+import LearningTutor from "../components/LearningTutor";
 import { useOnline } from "../hooks/useOnline";
 
 const TYPE_LABEL: Record<string, string> = {
@@ -36,6 +37,8 @@ export default function Stage() {
   });
 
   const [selected, setSelected] = useState<string | null>(null);
+  const [tutorOpen, setTutorOpen] = useState(false);
+  const [tutorBusy, setTutorBusy] = useState(false);
   const [feedback, setFeedback] = useState<EventResponse | null>(null);
   const [helpPanel, setHelpPanel] = useState<{ level: number; title: string; content: string } | null>(
     null,
@@ -112,7 +115,8 @@ export default function Stage() {
   const canContinue = isQuestion ? Boolean(feedback) : true;
 
   return (
-    <div className="mx-auto flex min-h-full max-w-[430px] flex-col bg-slate-50 pb-28">
+    <div className="mx-auto min-h-full max-w-[430px] xl:grid xl:max-w-[1200px] xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start xl:gap-6 xl:px-6 xl:py-5">
+    <div className="flex min-h-full min-w-0 flex-col bg-slate-50 pb-28 xl:pb-3">
       <header className="px-5 pt-8 pb-2">
         <div className="flex items-center justify-between">
           <button onClick={() => navigate(`/courses/${id}`)} className="text-sm text-slate-400">
@@ -229,6 +233,7 @@ export default function Stage() {
                     <button
                       key={item.level}
                       onClick={() => help.mutate(item.level)}
+                      disabled={tutorBusy || help.isPending || answer.isPending || !online}
                       className="flex-1 rounded-lg border border-slate-200 py-2 text-[11px] text-slate-500"
                     >
                       {item.label}
@@ -316,10 +321,13 @@ export default function Stage() {
         )}
       </main>
 
-      <div className="fixed inset-x-0 bottom-0 mx-auto max-w-[430px] border-t border-slate-200 bg-white/95 px-5 py-3 backdrop-blur">
+      <div className="fixed inset-x-0 bottom-0 mx-auto flex max-w-[430px] gap-2 border-t border-slate-200 bg-white/95 px-5 py-3 backdrop-blur xl:sticky xl:inset-x-auto xl:mx-0 xl:mt-4 xl:max-w-none xl:rounded-xl xl:px-3">
+        <button type="button" onClick={() => setTutorOpen(!tutorOpen)} aria-expanded={tutorOpen} className="shrink-0 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-800 xl:hidden">
+          {tutorOpen ? "收起助教" : "AI 提问"}
+        </button>
         {isQuestion && !feedback ? (
           <button
-            disabled={!selected || answer.isPending || !online}
+            disabled={!selected || answer.isPending || help.isPending || tutorBusy || !online}
             onClick={() => selected && answer.mutate(selected)}
             className="w-full rounded-xl bg-slate-900 py-3 text-base font-medium text-white disabled:opacity-40"
           >
@@ -328,13 +336,26 @@ export default function Stage() {
         ) : (
           <button
             onClick={onContinue}
-            disabled={!canContinue || skip.isPending}
+            disabled={!canContinue || skip.isPending || tutorBusy}
             className="w-full rounded-xl bg-slate-900 py-3 text-base font-medium text-white disabled:opacity-40"
           >
             继续
           </button>
         )}
       </div>
+    </div>
+    <LearningTutor
+      key={id}
+      courseId={id}
+      card={card}
+      concept={current.data!.concept}
+      assessment={isQuestion && !feedback}
+      mobileOpen={tutorOpen}
+      onClose={() => setTutorOpen(false)}
+      onBusy={setTutorBusy}
+      online={online}
+      disabled={answer.isPending || help.isPending || skip.isPending}
+    />
     </div>
   );
 }

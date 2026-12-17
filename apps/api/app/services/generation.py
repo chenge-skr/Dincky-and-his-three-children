@@ -197,14 +197,20 @@ def parse_questions(data) -> list[dict]:
     return out
 
 
-def _solver_answer(question: dict) -> str | None:
+def _solver_answer(question: dict, perspective: str = "standard") -> str | None:
     """盲审：只看题面与选项独立作答；模型不可用时返回 None。"""
     answer = next((o["id"] for o in question["options"] if o.get("correct")), None)
     if answer is None:
         return None
     options = "\n".join(f"{o['id']}. {o['text']}" for o in question["options"])
+    system = SOLVER_SYSTEM
+    if perspective == "adversarial":
+        system = (
+            "你是独立的反例解题者。先检查题目是否歧义、是否有多个可成立选项，再独立作答。"
+            '只输出 JSON：{"answer":"正确选项 id","ambiguous":false}。'
+        )
     data = llm.chat_json(
-        SOLVER_SYSTEM,
+        system,
         f"题目：{question['stem']}\n选项：\n{options}",
     )
     if not isinstance(data, dict) or not data.get("answer"):
@@ -439,6 +445,7 @@ def generate_questions(
     course_id: int | None = None,
     concept_code: str | None = None,
     dimensions: list[str] | None = None,
+    run_solver: bool = True,
 ) -> list[dict]:
     """evidence 是带 evidence_id/page/bbox/locator 的字典列表。
 
@@ -497,7 +504,7 @@ def generate_questions(
         result = verify.counterfactual_repair(
             raw,
             evidence_payload,
-            solver=solver_fn,
+            solver=solver_fn if run_solver else None,
             debate=debate_fn,
             max_rounds=2,
             dimensions=dimensions,

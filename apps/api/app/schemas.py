@@ -186,6 +186,11 @@ class VideoOut(BaseModel):
     duration_ms: int | None = None
     cue_count: int
     src: str = ""
+    index_status: str = "unindexed"
+    index_phase: str | None = None
+    index_metrics: dict = Field(default_factory=dict)
+    index_warnings: list[str] = Field(default_factory=list)
+    index_error: str | None = None
 
 
 class VideosOut(BaseModel):
@@ -212,6 +217,11 @@ class Citation(BaseModel):
     t_end: int
     text: str
     evidence_id: int | None = None
+    resource_id: int | None = None
+    source_title: str | None = None
+    bbox: list[float] | None = None
+    image_url: str | None = None
+    page: int | None = None
 
 
 class AskVideoOut(BaseModel):
@@ -219,6 +229,7 @@ class AskVideoOut(BaseModel):
     declined: bool
     answer: str
     citations: list[Citation]
+    trace: list[dict] = Field(default_factory=list)
 
 
 class ResourceOut(BaseModel):
@@ -316,6 +327,27 @@ class BuildOut(BaseModel):
     job_phase: str | None = None
     job_error: str | None = None
     retryable: bool = False
+
+
+class AgentTaskOut(BaseModel):
+    id: int
+    task_key: str
+    agent_type: str
+    scope: str
+    status: str
+    priority: int
+    dependencies: list[str]
+    attempt: int
+    error: str = ""
+    artifact_type: str | None = None
+    confidence: float | None = None
+    elapsed_ms: int | None = None
+
+
+class AgentGraphOut(BaseModel):
+    course_id: int
+    job_id: int | None = None
+    tasks: list[AgentTaskOut]
 
 
 class SwapOut(BaseModel):
@@ -503,6 +535,9 @@ class EvidenceOut(BaseModel):
     locator: dict = {}
     resource_title: str | None = None
     resource_url: str | None = None
+    resource_id: int | None = None
+    t_start: int | None = None
+    t_end: int | None = None
 
 
 class EvidencesOut(BaseModel):
@@ -512,6 +547,8 @@ class EvidencesOut(BaseModel):
 
 class QuestionIn(BaseModel):
     question: str = Field(min_length=1, max_length=300)
+    card_id: int | None = Field(default=None, gt=0)
+    help_level: int | None = Field(default=None, ge=1, le=3)
 
 
 class QaCitation(BaseModel):
@@ -533,6 +570,8 @@ class QaOut(BaseModel):
     mode: str
     citations: list[QaCitation]
     concept_code: str | None = None
+    card_id: int | None = None
+    help_level: int = 0
 
 
 class MessageOut(BaseModel):

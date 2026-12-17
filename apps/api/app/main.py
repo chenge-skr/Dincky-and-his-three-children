@@ -25,7 +25,7 @@ from .routers import (
 from .services.policy import ensure_policies
 from .services.cards import refresh_custom_estimates
 from .services.catalog import ensure_all_course_contexts
-from .services import jobs
+from .services import jobs, video_jobs
 
 
 @asynccontextmanager
@@ -37,6 +37,7 @@ async def lifespan(app: FastAPI):
         ensure_all_course_contexts(db)
         refresh_custom_estimates(db)
     jobs.recover_interrupted()
+    video_jobs.recover()
     yield
 
 

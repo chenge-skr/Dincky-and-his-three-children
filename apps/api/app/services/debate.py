@@ -5,6 +5,7 @@
 """
 
 import re
+from types import SimpleNamespace
 from difflib import SequenceMatcher
 
 from ..models.entities import Evidence, Question
@@ -246,6 +247,40 @@ def run(db, question: Question, solver_answer: str | None = None) -> dict:
         .filter_by(course_id=question.course_id, concept_code=question.concept_code)
         .all()
     )
+    return evaluate_payload(
+        {
+            "stem": question.stem,
+            "options": question.options or [],
+            "answer_key": question.answer_key,
+        },
+        [{"evidence_id": row.id, "text": row.text} for row in evidences],
+        solver_answer=solver_answer,
+    )
+
+
+def evaluate_payload(
+    question_payload: dict,
+    evidence_payload: list[dict],
+    solver_answer: str | None = None,
+) -> dict:
+    """供独立 DebateAgent 使用的纯数据入口，不需要共享 ORM Session。"""
+    question = SimpleNamespace(
+        stem=str(question_payload.get("stem") or ""),
+        options=question_payload.get("options") or [],
+        answer_key=str(question_payload.get("answer_key") or next(
+            (
+                option.get("id")
+                for option in (question_payload.get("options") or [])
+                if option.get("correct")
+            ),
+            "",
+        )),
+    )
+    evidences = [
+        SimpleNamespace(id=item.get("evidence_id"), text=str(item.get("text") or ""))
+        for item in evidence_payload
+        if str(item.get("text") or "").strip()
+    ]
     if not evidences:
         return {
             "question": question.stem,

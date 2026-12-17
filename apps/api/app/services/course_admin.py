@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from ..core.config import DATA_DIR
 from ..models.entities import (
     Ability,
+    AgentArtifact,
+    AgentTask,
     Attempt,
     BuildEvent,
     BuildJob,
@@ -58,6 +60,8 @@ def delete_course(db: Session, course_id: int) -> bool:
         db.query(model).filter(*criteria).delete(synchronize_session=False)
 
     if job_ids:
+        remove(AgentArtifact, AgentArtifact.job_id.in_(job_ids))
+        remove(AgentTask, AgentTask.job_id.in_(job_ids))
         remove(BuildEvent, BuildEvent.job_id.in_(job_ids))
     if resource_ids:
         remove(SubtitleCue, SubtitleCue.resource_id.in_(resource_ids))

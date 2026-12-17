@@ -251,6 +251,11 @@ export interface VideoItem {
   duration_ms: number | null;
   cue_count: number;
   src: string;
+  index_status?: "unindexed" | "queued" | "processing" | "ready" | "partial" | "failed";
+  index_phase?: string | null;
+  index_metrics?: Record<string, string | number>;
+  index_warnings?: string[];
+  index_error?: string | null;
 }
 
 export interface Cue {
@@ -261,11 +266,16 @@ export interface Cue {
 }
 
 export interface Citation {
-  kind: "frame" | "cue";
+  kind: "frame" | "cue" | "document";
   t_start: number;
   t_end: number;
   text: string;
   evidence_id?: number | null;
+  resource_id?: number | null;
+  source_title?: string | null;
+  bbox?: number[] | null;
+  image_url?: string | null;
+  page?: number | null;
 }
 
 export interface AskVideoResponse {
@@ -273,6 +283,7 @@ export interface AskVideoResponse {
   declined: boolean;
   answer: string;
   citations: Citation[];
+  trace?: { stage: string; selected?: number; candidates?: number; sufficient?: boolean; error?: string }[];
 }
 
 export interface ResourceItem {
@@ -317,6 +328,27 @@ export interface BuildInfo {
   job_phase?: string | null;
   job_error?: string | null;
   retryable?: boolean;
+}
+
+export interface AgentTaskInfo {
+  id: number;
+  task_key: string;
+  agent_type: string;
+  scope: string;
+  status: "waiting" | "running" | "done" | "failed";
+  priority: number;
+  dependencies: string[];
+  attempt: number;
+  error: string;
+  artifact_type: string | null;
+  confidence: number | null;
+  elapsed_ms: number | null;
+}
+
+export interface AgentGraphInfo {
+  course_id: number;
+  job_id: number | null;
+  tasks: AgentTaskInfo[];
 }
 
 export interface SwapResult {
@@ -489,6 +521,9 @@ export interface EvidenceItem {
   page: number | null;
   bbox: number[] | null;
   text: string;
+  resource_id?: number | null;
+  t_start?: number | null;
+  t_end?: number | null;
   image_url: string | null;
   page_w: number | null;
   page_h: number | null;
@@ -526,6 +561,8 @@ export interface QaResponse {
   mode: string;
   citations: QaCitation[];
   concept_code: string | null;
+  card_id?: number | null;
+  help_level?: number;
 }
 
 export interface MessageItem {

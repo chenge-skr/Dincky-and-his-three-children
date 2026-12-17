@@ -1,5 +1,6 @@
 import type {
   AskVideoResponse,
+  AgentGraphInfo,
   BuildInfo,
   Calibration,
   Debate,
@@ -76,6 +77,7 @@ export const api = {
     request<DeleteCourseResult>(`/courses/${id}`, { method: "DELETE" }),
   courses: () => request<Course[]>("/courses"),
   build: (id: number) => request<BuildInfo>(`/courses/${id}/build`),
+  agents: (id: number) => request<AgentGraphInfo>(`/courses/${id}/agents`),
   retryBuild: (id: number) =>
     request<BuildInfo>(`/courses/${id}/build/retry`, { method: "POST" }),
   plan: (id: number) => request<Plan>(`/courses/${id}/plan`),
@@ -113,11 +115,13 @@ export const api = {
 
   videos: (courseId: number) =>
     request<{ videos: VideoItem[] }>(`/courses/${courseId}/videos`).then((r) => r.videos),
+  indexVideo: (courseId: number, resourceId: number) =>
+    request<{ queued: boolean; status: string }>(`/courses/${courseId}/videos/${resourceId}/index`, { method: "POST" }),
 
   cues: (resourceId: number) =>
     request<{ cues: Cue[]; duration_ms: number | null }>(`/videos/${resourceId}/cues`),
 
-  askVideo: (courseId: number, body: { resource_id: number; t_ms: number; question: string }) =>
+  askVideo: (courseId: number, body: { resource_id: number; t_ms: number; question: string; bbox?: number[] }) =>
     request<AskVideoResponse>(`/courses/${courseId}/videos/ask`, {
       method: "POST",
       body: JSON.stringify(body),
@@ -161,6 +165,40 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ question }),
     }),
+  askLearning: async (courseId: number, body: { question: string; card_id: number; help_level?: number }, onStatus: (message: string) => void): Promise<QaResponse> => {
+    const response = await fetch(`${BASE}/courses/${courseId}/messages/stream`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok || !response.body) throw new Error("助教服务暂时不可用，请重试。");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let result: QaResponse | undefined;
+    const handle = (line: string) => {
+      if (!line.trim()) return;
+      const event = JSON.parse(line);
+      if (event.type === "status") onStatus(event.message);
+      if (event.type === "error") throw new Error(event.message);
+      if (event.type === "result") result = event.data as QaResponse;
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        lines.forEach(handle);
+        if (done) break;
+      }
+      handle(buffer);
+    } finally {
+      reader.releaseLock();
+    }
+    if (!result) throw new Error("助教回答连接中断，请重试。");
+    return result;
+  },
   messages: (courseId: number) =>
     request<{ messages: MessageItem[] }>(`/courses/${courseId}/messages`).then((r) => r.messages),
   packs: () => request<{ packs: PackInfo[] }>("/packs").then((r) => r.packs),

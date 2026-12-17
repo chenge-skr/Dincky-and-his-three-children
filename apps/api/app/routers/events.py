@@ -1,9 +1,12 @@
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..core.db import get_db
 from ..models.entities import (
     Card,
+    BuildJob,
     Concept,
     ConceptEdge,
     Course,
@@ -15,7 +18,7 @@ from ..models.entities import (
     StudyState,
 )
 from ..schemas import EventIn, EventOut
-from ..services.cards import card_to_dict
+from ..services.cards import card_to_dict, question_help
 from ..services.catalog import course_dimensions
 from ..services import calibration
 from ..services.progress import add_activity, payload as today_payload, today_row
@@ -51,15 +54,7 @@ HELP_TITLES = {1: "一点提示", 2: "分步引导", 3: "完整讲解"}
 
 
 def _help_content(question: Question, level: int) -> str:
-    hint = (question.hints or {}).get(str(level))
-    if isinstance(hint, list):
-        return "\n".join(f"{i + 1}. {step}" for i, step in enumerate(hint))
-    if isinstance(hint, str) and hint.strip():
-        return hint
-    return (
-        "先回到题干，圈出已知条件与要求的目标；再对照本关讲义里的定义和步骤，"
-        "逐条检查自己卡在哪一步，不要直接猜结论。"
-    )
+    return question_help(question, level)
 
 
 def _remember_event(db: Session, course_id: int, body: EventIn) -> None:
@@ -374,11 +369,47 @@ def post_event(course_id: int, body: EventIn, db: Session = Depends(get_db)):
                 inserted.append(c2)
         state.cursor = base + 1
     else:
+        wrong_rounds = 0
+        prereq_edge = None
         if current:
             stage = db.get(Stage, current.stage_id)
             if stage and stage.status in {"needs_retest", "qa_focus"}:
                 stage.status = "ready"
         state.cursor = base + 1
+
+    # Coach 只提出学习动作；判分、账本和卡片写入仍由确定性服务掌控。
+    job = (
+        db.query(BuildJob)
+        .filter_by(course_id=course_id)
+        .order_by(BuildJob.id.desc())
+        .first()
+    )
+    if job:
+        from ..services.agents.runtime import AgentRuntime
+        from ..services.agents.workers import CoachAgent
+
+        AgentRuntime(
+            db,
+            job,
+            course_id,
+            max_workers=1,
+            update_job_phase=False,
+            commit_changes=False,
+        ).run(
+            f"coach-{uuid.uuid4().hex[:12]}",
+            CoachAgent(),
+            {
+                "correct": correct,
+                "wrong_rounds": wrong_rounds,
+                "has_prerequisite": prereq_edge is not None,
+                "question_id": question.id,
+                "concept_code": question.concept_code,
+                "help_level": effective_help,
+                "remedy": remedy,
+            },
+            scope=f"concept:{question.concept_code}",
+            priority=88,
+        )
 
     day_row = add_activity(db, course_id)
     _remember_event(db, course_id, body)

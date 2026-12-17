@@ -7,19 +7,23 @@
 from sqlalchemy.orm import Session
 
 import math
+import re
+import uuid
 
 from ..models.entities import (
     Card,
+    BuildJob,
     Concept,
     Evidence,
     GapEvent,
     Message,
+    Question,
     Resource,
     Stage,
     StudyState,
 )
-from . import llm
 from .catalog import ensure_conversation
+from .cards import card_to_dict, question_help
 from .debate import normalize
 from .resources import resource_available
 
@@ -29,6 +33,46 @@ STOP_GRAMS = {
 }
 
 DECLINE_TEXT = "现有资料里没有找到能支撑这个问题的证据，先记为缺口。可以点“换源”补资料，或换一个问法。"
+CONTEXTUAL_QUESTION = re.compile(r"这个|这一|这里|这道|这题|这[步段句]|它|上述|刚才|没懂|不懂|看不懂|再讲|换(?:一)?个例|举(?:一)?个例|提示|引导|怎么算|怎么做|\b(?:this|that|it)\b|^(?:为什么|什么意思|如何理解|然后呢|具体呢)[？?。！!]*$", re.I)
+
+
+def _runtime(db: Session, course_id: int):
+    """运行期 Agent 复用课程任务账本，但不改变已发布构建任务的 phase。"""
+    from .agents.runtime import AgentRuntime
+
+    job = (
+        db.query(BuildJob)
+        .filter_by(course_id=course_id)
+        .order_by(BuildJob.id.desc())
+        .first()
+    )
+    return (
+        AgentRuntime(
+            db,
+            job,
+            course_id,
+            max_workers=2,
+            update_job_phase=False,
+            commit_changes=False,
+        )
+        if job
+        else None
+    )
+
+
+def _plan_gap(db: Session, course_id: int, concept_code: str, question: str, reason: str) -> None:
+    from .agents.workers import GapScoutAgent
+
+    runtime = _runtime(db, course_id)
+    if runtime is None:
+        return
+    runtime.run(
+        f"qa-gap-{uuid.uuid4().hex[:12]}",
+        GapScoutAgent(),
+        {"concept_code": concept_code, "question": question, "reason": reason},
+        scope=f"concept:{concept_code or 'unknown'}",
+        priority=85,
+    )
 
 
 def _bigrams(text: str) -> set[str]:
@@ -97,6 +141,10 @@ def _current_context(db: Session, course_id: int) -> tuple[Stage | None, Concept
         .order_by(Card.order_index)
         .first()
     )
+    return _card_context(db, course_id, card)
+
+
+def _card_context(db: Session, course_id: int, card: Card | None):
     if not card:
         return None, None, None
     stage = db.get(Stage, card.stage_id)
@@ -106,7 +154,37 @@ def _current_context(db: Session, course_id: int) -> tuple[Stage | None, Concept
         if code
         else None
     )
+    if concept is None and stage:
+        concept = db.get(Concept, stage.concept_id)
     return stage, concept, card
+
+
+def _learning_context(db: Session, course_id: int, card_id: int | None):
+    stage, concept, current = _current_context(db, course_id)
+    if card_id is None or (current and current.id == card_id):
+        return stage, concept, current, True
+    card = db.get(Card, card_id)
+    state = db.get(StudyState, course_id)
+    if not card or card.course_id != course_id or card.order_index >= (state.cursor if state else 0):
+        raise ValueError("学习卡片已变更，请刷新后再提问。")
+    stage, concept, card = _card_context(db, course_id, card)
+    return stage, concept, card, False
+
+
+def _context_evidence(db: Session, course_id: int, card_data: dict, concept: Concept | None, evidence: list[Evidence]) -> list[Evidence]:
+    payload = card_data.get("payload") or {}
+    ids = [item.get("evidence_id") for item in payload.get("citations") or [] if isinstance(item, dict) and item.get("evidence_id")]
+    direct = []
+    for ident in ids:
+        row = db.get(Evidence, ident)
+        if row and row.course_id == course_id and resource_available(db.get(Resource, row.resource_id)):
+            direct.append(row)
+    if concept:
+        direct.extend(row for row in evidence if row.concept_code == concept.code)
+        rows = db.query(Evidence).filter_by(course_id=course_id, concept_code=concept.code).order_by(Evidence.id).all()
+        direct.extend(row for row in rows if resource_available(db.get(Resource, row.resource_id)))
+    unique = {row.id: row for row in direct + evidence}
+    return list(unique.values())[:3]
 
 
 def _concept_of(db: Session, course_id: int, question: str) -> str:
@@ -295,8 +373,30 @@ def _mark_qa_focus(
         stage.status = "qa_focus"
 
 
-def ask(db: Session, course, question: str) -> dict:
-    stage, current_concept, _current_card = _current_context(db, course.id)
+def ask(db: Session, course, question: str, card_id: int | None = None, help_level: int | None = None, progress=None) -> dict:
+    question = question.strip()
+    if not question:
+        raise ValueError("请输入问题。")
+    stage, current_concept, current_card, active = _learning_context(db, course.id, card_id)
+    card_data = card_to_dict(db, current_card) if current_card else {}
+    card_payload = card_data.get("payload") or {}
+    context = "\n".join(str(card_payload[key])[:1600] for key in ("title", "text", "stem") if card_payload.get(key))
+    assessment = active and current_card is not None and current_card.type == "question"
+    assistance = 0
+    hint = ""
+    if assessment:
+        item = db.get(Question, card_payload.get("question_id")) if card_payload.get("question_id") else None
+        if item and item.course_id == course.id:
+            assistance = help_level or (3 if re.search(r"完整|直接.*答案|正确答案", question) else 2 if re.search(r"分步|步骤|推导", question) else 1)
+            state = db.get(StudyState, course.id)
+            if state is None:
+                state = StudyState(course_id=course.id, cursor=current_card.order_index, pending_help_level=assistance)
+                db.add(state)
+            else:
+                state.pending_help_level = max(state.pending_help_level, assistance)
+            db.commit()
+            hint = question_help(item, assistance)
+    context_meta = {"card_id": current_card.id if current_card else None, "help_level": assistance}
     conversation = ensure_conversation(db, course)
     recent = (
         db.query(Message)
@@ -312,6 +412,8 @@ def ask(db: Session, course, question: str) -> dict:
         question,
         preferred_concept=current_concept.code if current_concept else None,
     )
+    if card_id is not None and (assessment or CONTEXTUAL_QUESTION.search(question)):
+        evidence = _context_evidence(db, course.id, card_data, current_concept, evidence)
     db.add(
         Message(
             course_id=course.id,
@@ -322,13 +424,17 @@ def ask(db: Session, course, question: str) -> dict:
                 "conversation_id": conversation.id,
                 "stage_id": stage.id if stage else None,
                 "concept_code": current_concept.code if current_concept else None,
+                **context_meta,
             },
         )
     )
     _mark_qa_focus(db, course.id, stage, current_concept)
 
-    if not evidence:
-        code = _concept_of(db, course.id, question)
+    if not evidence and not hint:
+        if progress:
+            progress("当前证据不足，正在查找补充资料…")
+        code = _concept_of(db, course.id, question) or (current_concept.code if card_id and current_concept and CONTEXTUAL_QUESTION.search(question) else "")
+        _plan_gap(db, course.id, code, question, "evidence_missing")
         db.add(
             GapEvent(
                 course_id=course.id,
@@ -354,6 +460,7 @@ def ask(db: Session, course, question: str) -> dict:
                     "concept_code": code,
                     "stage_id": stage.id if stage else None,
                     "auto_swapped": swapped,
+                    **context_meta,
                 },
             )
         )
@@ -365,6 +472,7 @@ def ask(db: Session, course, question: str) -> dict:
             "mode": "preset",
             "citations": [],
             "concept_code": code or None,
+            **context_meta,
         }
 
     citations = []
@@ -390,42 +498,47 @@ def ask(db: Session, course, question: str) -> dict:
                 "source_title": resource.title if resource else None,
             }
         )
-    parts = []
-    for c in citations:
-        label = f"第 {c['page']} 页" if c["kind"] == "page" else "视频画面"
-        parts.append(f"依据{label}：{c['text']}")
-    answer = "；".join(parts)
-    mode = "preset"
-    if llm.enabled():
-        ev_text = "\n".join(
-            f"[{i + 1}] {('第 %s 页' % c['page']) if c['page'] else '视频'}：{c['text']}"
-            for i, c in enumerate(citations)
-        )
-        dialogue = "\n".join(
-            f"{'学生' if m.role == 'user' else '助手'}：{m.content[:240]}"
-            for m in recent
-        )
-        model_answer = llm.chat(
-            "你是学习助手。只能用给定证据回答，必须用 [1] 这样的编号标注引用；"
-            "最近对话和当前关卡只用于理解代词与上下文，不能替代证据；证据不够就直说无法确认。",
-            f"当前关卡：{current_concept.name if current_concept else '未知'}\n"
-            f"最近对话：\n{dialogue or '（无）'}\n"
-            f"问题：{question}\n证据：\n{ev_text}",
-        )
-        if model_answer:
-            answer = model_answer
-            mode = "model"
+    dialogue = "\n".join(
+        f"{'学生' if m.role == 'user' else '助手'}：{m.content[:240]}" for m in recent
+    )
+    if progress:
+        progress(f"已找到 {len(citations)} 条相关证据，助教正在整理回答…" if citations else "正在整理这道题的课程提示…")
+    runtime = _runtime(db, course.id)
+    from .agents.workers import TutorAgent
 
-    refused = False
-    strong_markers = ("不能据此回答", "无法据此回答", "证据不足，无法", "无法回答")
-    prefix_markers = ("无法确认", "无法回答", "无法判断", "证据不足", "没有找到能", "没有相关资料")
-    if mode == "model":
-        refused = answer.lstrip().startswith(prefix_markers) or any(
-            marker in answer for marker in strong_markers
+    tutor_payload = {
+        "question": question,
+        "concept_name": current_concept.name if current_concept else "",
+        "dialogue": dialogue,
+        "citations": citations,
+        "learning_context": context if card_id is not None or assessment else "",
+        "hint": hint,
+        "help_level": assistance,
+    }
+    if runtime:
+        tutor = runtime.run(
+            f"qa-tutor-{uuid.uuid4().hex[:12]}",
+            TutorAgent(),
+            tutor_payload,
+            scope=f"concept:{current_concept.code if current_concept else 'unknown'}",
+            priority=90,
         )
+        answer = str(tutor.result.payload.get("answer") or "")
+        mode = str(tutor.result.payload.get("mode") or "preset")
+        refused = bool(tutor.result.payload.get("refused"))
+    elif card_id is not None or assessment:
+        result = TutorAgent().execute(tutor_payload).payload
+        answer, mode, refused = result["answer"], result["mode"], result["refused"]
+    else:
+        answer = "；".join(f"依据当前证据：{item['text']}" for item in citations)
+        mode = "preset"
+        refused = False
 
     if refused:
-        code = evidence[0].concept_code or ""
+        if progress:
+            progress("助教未找到充分依据，正在尝试补充资料…")
+        code = evidence[0].concept_code if evidence else (current_concept.code if current_concept else "")
+        _plan_gap(db, course.id, code, question, "tutor_declined")
         db.add(GapEvent(course_id=course.id, concept_code=code, reason="model_declined"))
         swapped = _auto_swap(db, course, code, question) if code else False
         note = "已自动换源补充资料，请再问一次。" if swapped else "已记为缺口。"
@@ -444,6 +557,7 @@ def ask(db: Session, course, question: str) -> dict:
                     "stage_id": stage.id if stage else None,
                     "auto_swapped": swapped,
                     "citations": citations,
+                    **context_meta,
                 },
             )
         )
@@ -455,6 +569,7 @@ def ask(db: Session, course, question: str) -> dict:
             "mode": mode,
             "citations": citations,
             "concept_code": code or None,
+            **context_meta,
         }
 
     db.add(
@@ -469,6 +584,8 @@ def ask(db: Session, course, question: str) -> dict:
                 "stage_id": stage.id if stage else None,
                 "concept_code": current_concept.code if current_concept else None,
                 "citations": citations,
+                "mode": mode,
+                **context_meta,
             },
         )
     )
@@ -479,5 +596,6 @@ def ask(db: Session, course, question: str) -> dict:
         "declined": False,
         "mode": mode,
         "citations": citations,
-        "concept_code": evidence[0].concept_code,
+        "concept_code": evidence[0].concept_code if evidence else (current_concept.code if current_concept else None),
+        **context_meta,
     }

@@ -1144,20 +1144,10 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
     path.write_bytes(payload)
 
     if suffix in VIDEO_EXTS:
-        resource = Resource(
-            course_id=course_id,
-            kind="video",
-            title=Path(filename).stem[:60],
-            url=str(path),
-            license="user-upload",
-            duration_ms=probe_duration_ms(path),
-            meta={
-                "parser": "none",
-                "note": "视频已保存；自动转写与抽帧尚未接入",
-                "filename": filename_key,
-                "content_hash": digest,
-            },
-        )
+        resource = Resource(course_id=course_id, kind="video", title=Path(filename).stem[:60],
+                            url=str(path), license="user-upload", duration_ms=probe_duration_ms(path),
+                            meta={"parser": "video-index", "note": "视频已保存，等待分析", "filename": filename_key,
+                                  "content_hash": digest, "video_index": {"status": "queued", "phase": "waiting"}})
         db.add(resource)
         db.commit()
         return {
@@ -1165,7 +1155,7 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
             "evidences": 0,
             "matched": {},
             "unmatched": 0,
-            "parser": "none",
+            "parser": "video-index",
             "concepts_created": 0,
             "incremental": False,
             "deduplicated": False,
@@ -1250,6 +1240,49 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
     db.flush()
     _render_resource_pages(resource, blocks, meta, parse_path, parse_suffix, course_id)
     meta = dict(resource.meta or meta)
+
+    # 解析是确定性工具；解析后的语义分析作为独立 Agent 产物进入共享黑板。
+    upload_agent_task = None
+    upload_agent_artifact = None
+    if blocks:
+        from .agents.runtime import AgentRuntime
+        from .agents.workers import SourceAnalyst
+
+        agent_job = (
+            db.query(BuildJob)
+            .filter(
+                BuildJob.course_id == course_id,
+                BuildJob.status.in_(["waiting", "running"]),
+            )
+            .order_by(BuildJob.id.desc())
+            .first()
+        )
+        if not agent_job:
+            agent_job = BuildJob(course_id=course_id, status="running", phase="upload_agents")
+            db.add(agent_job)
+            db.commit()
+        runtime = AgentRuntime(db, agent_job, course_id, max_workers=2)
+        analyzed = runtime.run(
+            f"upload-{resource.id}-{digest[:8]}-source-analysis",
+            SourceAnalyst(),
+            {
+                "source": {
+                    "title": Path(filename).stem,
+                    "url": str(path),
+                    "sections": [
+                        {
+                            "name": str(block.get("title") or f"第{block.get('page') or index + 1}部分"),
+                            "body": str(block.get("text") or "")[:800],
+                        }
+                        for index, block in enumerate(blocks[:40])
+                    ],
+                }
+            },
+            scope=f"resource:{resource.id}",
+            priority=90,
+        )
+        upload_agent_task = analyzed.task.task_key
+        upload_agent_artifact = analyzed.artifact.artifact_key
 
     course = db.get(Course, course_id)
     concepts, concepts_created, derived, concept_map = _derive_structure(
@@ -1458,13 +1491,18 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
                     ]
                     lecture.payload = payload
             if llm.enabled():
-                result = generation.author_stage(
+                from .agents.concept_team import run_concept_team
+
+                result = run_concept_team(
                     db,
+                    agent_job,
                     course,
                     stage,
                     concept,
                     ev_payload,
                     per_concept,
+                    root_dependencies=[upload_agent_task] if upload_agent_task else [],
+                    root_artifacts=[upload_agent_artifact] if upload_agent_artifact else [],
                 )
                 question_total += result["questions"]
                 if result["authored"]:

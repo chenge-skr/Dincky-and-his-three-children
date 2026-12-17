@@ -11,8 +11,9 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from ..core.db import SessionLocal
-from ..models.entities import BuildEvent, BuildJob, Course, utcnow
+from ..models.entities import AgentTask, BuildEvent, BuildJob, Course, utcnow
 from . import search as search_service
+from .agents.build_pipeline import build_from_search as multiagent_build
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="build-job")
 _LOCK = threading.Lock()
@@ -95,7 +96,7 @@ def _run_search_build(course_id: int) -> None:
                 job.phase = "search"
                 db.commit()
             try:
-                search_service.build_from_search(db, course)
+                multiagent_build(db, course)
                 course = db.get(Course, course_id)
                 if course:
                     course.status = "ready"
@@ -144,6 +145,18 @@ def recover_interrupted() -> int:
                 .first()
             )
             if job:
+                interrupted_tasks = (
+                    db.query(AgentTask)
+                    .filter(
+                        AgentTask.job_id == job.id,
+                        AgentTask.status.in_(["waiting", "running"]),
+                    )
+                    .all()
+                )
+                for task in interrupted_tasks:
+                    task.status = "failed"
+                    task.error = "服务重启导致 Agent 任务中断，可随构建任务重试"
+                    task.finished_at = utcnow()
                 job.status = "failed"
                 job.phase = "interrupted"
                 job.finished_at = utcnow()
@@ -153,7 +166,10 @@ def recover_interrupted() -> int:
                         agent="Orchestrator",
                         phase="error",
                         message="服务重启，后台构建被中断，可点击重试",
-                        payload={"recoverable": True},
+                        payload={
+                            "recoverable": True,
+                            "interrupted_agent_tasks": len(interrupted_tasks),
+                        },
                     )
                 )
             course.status = "failed"
