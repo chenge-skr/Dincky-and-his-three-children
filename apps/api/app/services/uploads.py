@@ -495,7 +495,7 @@ def probe_duration_ms(path: Path) -> int | None:
 # ---------------------------------------------------------------- 入库
 
 
-def _record_job(db: Session, course_id: int, events: list[tuple[str, str, str, dict]]) -> None:
+def _record_job(db: Session, course_id: int, events: list[tuple[str, str, str, dict]], *, finish: bool = True) -> None:
     job = (
         db.query(BuildJob)
         .filter(BuildJob.course_id == course_id, BuildJob.status.in_(["waiting", "running"]))
@@ -516,9 +516,10 @@ def _record_job(db: Session, course_id: int, events: list[tuple[str, str, str, d
                 payload=payload,
             )
         )
-    job.status = "done"
-    job.phase = "published"
-    job.finished_at = utcnow()
+    if finish:
+        job.status = "done"
+        job.phase = "published"
+        job.finished_at = utcnow()
 
 
 def _resource_summary(db: Session, resource: Resource) -> dict:
@@ -1112,7 +1113,7 @@ def _refresh_citations(
             question.repair_log = log
 
 
-def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> dict:
+def ingest_file(db: Session, course_id: int, filename: str, payload: bytes, *, progress=None, batch: bool = False) -> dict:
     target_dir = UPLOAD_DIR / str(course_id)
     target_dir.mkdir(parents=True, exist_ok=True)
     suffix = Path(filename).suffix.lower() or ".pdf"
@@ -1161,6 +1162,8 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
             "deduplicated": False,
         }
 
+    if progress:
+        progress("parse_material", f"正在解析《{filename_key}》的文本、图片及表格")
     parse_path = path
     parse_suffix = suffix
     conversion_note = ""
@@ -1184,6 +1187,8 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
     else:
         blocks, meta, parser = parse_file(path, display_name=Path(filename).stem)
 
+    if progress:
+        progress("render_material", f"《{filename_key}》提取到 {len(blocks)} 个文本块，正在准备证据定位")
     previous = _find_upload_by_filename(db, course_id, filename_key)
     old_meta = dict(previous.meta or {}) if previous is not None else {}
     if previous is not None and not blocks:
@@ -1245,6 +1250,8 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
     upload_agent_task = None
     upload_agent_artifact = None
     if blocks:
+        if progress:
+            progress("analyze_material", f"正在分析《{filename_key}》的知识内容")
         from .agents.runtime import AgentRuntime
         from .agents.workers import SourceAnalyst
 
@@ -1442,6 +1449,8 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
 
     question_total = 0
     stage_authored = 0
+    if progress:
+        progress("compile_material", f"已建立 {len(blocks)} 条证据，准备 {concepts_created} 个新增关卡")
     if concepts_created:
         per_concept = {"fast": 1, "steady": 2, "deep": 2}.get(course.mode, 2)
         for item in derived:
@@ -1493,6 +1502,8 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
             if llm.enabled():
                 from .agents.concept_team import run_concept_team
 
+                if progress:
+                    progress("compile_material", f"正在生成知识点《{concept.name}》的讲解、例题与练习")
                 result = run_concept_team(
                     db,
                     agent_job,
@@ -1508,6 +1519,8 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
                 if result["authored"]:
                     stage_authored += 1
             cards_service.refresh_stage_estimate(db, stage, concept)
+            if progress:
+                progress("material_stage_ready", f"《{concept.name}》已准备好", {"stage_id": stage.id})
 
     if concepts_created:
         _record_job(
@@ -1542,6 +1555,7 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
                     },
                 ),
             ],
+            finish=not batch,
         )
     elif incremental:
         _record_job(
@@ -1567,6 +1581,7 @@ def ingest_file(db: Session, course_id: int, filename: str, payload: bytes) -> d
                     {"gates": ["citation", "structure"]},
                 ),
             ],
+            finish=not batch,
         )
     if authority == "syllabus":
         syllabus_codes = {

@@ -26,7 +26,7 @@ export default function Stage() {
   const queryClient = useQueryClient();
   const online = useOnline();
 
-  const current = useQuery({ queryKey: ["current", id], queryFn: () => api.current(id) });
+  const current = useQuery({ queryKey: ["current", id], queryFn: () => api.current(id), refetchInterval: (query) => query.state.data?.progress.waiting_for_materials ? 1500 : false });
   const today = useQuery({ queryKey: ["today", id], queryFn: () => api.today(id) });
   const card = current.data?.card ?? null;
 
@@ -93,6 +93,14 @@ export default function Stage() {
   }
   if (current.isError) {
     return <p className="p-8 text-center text-sm text-red-500">关卡加载失败</p>;
+  }
+
+  if (current.data?.progress.waiting_for_materials) {
+    return <div className="mx-auto flex min-h-full max-w-[430px] flex-col items-center justify-center gap-4 px-6 text-center">
+      <p className="font-medium text-slate-900">下一关仍在编排中</p>
+      <p className="text-sm text-slate-500">关卡就绪后将自动显示，你也可以查看后台进度。</p>
+      <button onClick={() => navigate(`/courses/${id}/build`)} className="rounded-xl bg-slate-900 px-4 py-2 text-sm text-white">查看编课进度</button>
+    </div>;
   }
 
   if (current.data?.finished || !card) {

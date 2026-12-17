@@ -62,6 +62,7 @@ export const api = {
     daily_minutes: number;
     async_build?: boolean;
     force_custom?: boolean;
+    await_materials?: boolean;
   }) =>
     request<Course>("/courses", { method: "POST", body: JSON.stringify(body) }),
 
@@ -254,5 +255,12 @@ export const api = {
     });
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
     return (await res.json()) as UploadResult;
+  },
+  compileMaterials: async (courseId: number, files: File[]): Promise<{ course_id: number; status: string }> => {
+    const form = new FormData();
+    files.forEach((file) => form.append("files", file));
+    const res = await fetch(`${BASE}/courses/${courseId}/resources/compile`, { method: "POST", body: form });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    return res.json();
   },
 };

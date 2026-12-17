@@ -94,13 +94,13 @@ def _get_course(db: Session, course_id: int) -> Course:
 @router.post("", response_model=CourseOut)
 def create_course(body: CourseCreate, db: Session = Depends(get_db)):
     pack_id = body.pack_id.strip()
-    if pack_id and (FIXTURES / pack_id / "pack.json").exists():
+    if not body.await_materials and pack_id and (FIXTURES / pack_id / "pack.json").exists():
         return create_course_from_pack(
             db, pack_id, body.mode, body.deadline_days, body.daily_minutes, body.goal_type
         )
     # 输入了科目但没有指定课包：若命中预置课包就用它，否则建自定义主题。
     # 首页选了用户资料时 force_custom=true，不能被同名预置课包截获。
-    if not body.force_custom:
+    if not body.force_custom and not body.await_materials:
         for item in list_packs():
             if item["subject"] == body.subject.strip():
                 return create_course_from_pack(
@@ -119,6 +119,8 @@ def create_course(body: CourseCreate, db: Session = Depends(get_db)):
         body.deadline_days,
         body.daily_minutes,
     )
+    if body.await_materials:
+        return course
     if body.async_build:
         try:
             jobs.enqueue_search_build(db, course)
@@ -235,6 +237,9 @@ def get_build(course_id: int, db: Session = Depends(get_db)):
         .first()
     )
     job = jobs.latest_job(db, course_id)
+    if job and job.status in {"waiting", "running"} and jobs.material_manifest(db, job.id):
+        staged = db.query(BuildEvent).filter_by(job_id=job.id, phase="material_stage_ready").all()
+        first_stage_ready = bool(first_stage_ready and any((event.payload or {}).get("stage_id") == first_stage.id for event in staged))
     job_error = None
     if job and job.status == "failed":
         event = (
@@ -260,7 +265,7 @@ def get_build(course_id: int, db: Session = Depends(get_db)):
         job_status=job.status if job else None,
         job_phase=job.phase if job else None,
         job_error=job_error,
-        retryable=bool(job and job.status == "failed" and (not first_stage or missing_stages)),
+        retryable=bool(job and job.status == "failed" and (jobs.material_manifest(db, job.id) or not first_stage or missing_stages)),
     )
 
 
@@ -273,6 +278,10 @@ def retry_build(course_id: int, db: Session = Depends(get_db)):
     job = jobs.latest_job(db, course_id)
     if not job or job.status != "failed":
         raise HTTPException(409, "当前没有可重试的失败构建")
+    if jobs.material_manifest(db, job.id):
+        if not jobs.retry_material_build(db, course, job):
+            raise HTTPException(409, "构建任务正在进行")
+        return get_build(course_id, db)
     concepts = db.query(Concept).filter_by(course_id=course_id).all()
     if concepts:
         staged_concepts = {
@@ -355,6 +364,8 @@ def get_current(course_id: int, db: Session = Depends(get_db)):
         .order_by(Card.order_index)
         .first()
     )
+    if jobs.material_pending(db, course_id, card.stage_id if card else None):
+        return CurrentOut(stage_id=card.stage_id if card else None, concept=None, card=None, finished=False, progress={"cursor": cursor, "total": total, "waiting_for_materials": True})
     if not card:
         return CurrentOut(
             stage_id=None,
@@ -787,6 +798,9 @@ def swap_source(course_id: int, concept_code: str, db: Session = Depends(get_db)
 def select_next_stage(course_id: int, db: Session = Depends(get_db)):
     """按先修、掌握度和 Elo 信息量选下一关，只在未来关卡内重排。"""
     course = _get_course(db, course_id)
+    if jobs.material_pending(db, course_id):
+        current = get_current(course_id, db)
+        return NextStageOut(stage_id=current.stage_id if current.card else None, concept_code=None, concept_name=current.concept, reason="等待当前关卡完成编排" if not current.card else "后台仍在编课，保持现有关卡顺序", info=0.0, reordered=False)
     result = scheduler.select_next_stage(db, course)
     return NextStageOut(**result)
 

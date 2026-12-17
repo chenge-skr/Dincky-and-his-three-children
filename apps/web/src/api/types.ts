@@ -203,7 +203,7 @@ export interface Current {
   concept: string | null;
   card: Card | null;
   finished: boolean;
-  progress: { cursor: number; total: number };
+  progress: { cursor: number; total: number; waiting_for_materials?: boolean };
 }
 
 export interface Remedy {

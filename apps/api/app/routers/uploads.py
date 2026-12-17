@@ -1,6 +1,7 @@
 import hashlib
 import os
 import tempfile
+import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -15,7 +16,8 @@ from ..models.entities import Course, Evidence, Resource
 from ..schemas import ResourceOut, ResourcesOut, UploadOut
 from ..services.resources import resource_available
 from ..services.uploads import ALLOWED_EXTS, ingest_file
-from ..services import video_jobs
+from ..services import jobs, video_jobs
+from ..services import uploads as upload_service
 
 router = APIRouter()
 
@@ -94,7 +96,7 @@ async def upload_resource(
     if not payload:
         raise HTTPException(422, "文件为空")
 
-    result = ingest_file(db, course_id, file.filename or "upload.pdf", payload)
+    result = await run_in_threadpool(ingest_file, db, course_id, file.filename or "upload.pdf", payload)
     resource = db.get(Resource, result["resource_id"])
     return UploadOut(
         resource=ResourceOut(
@@ -117,6 +119,54 @@ async def upload_resource(
         deduplicated=bool(result.get("deduplicated", False)),
         warning=result.get("warning"),
     )
+
+
+@router.post("/courses/{course_id}/resources/compile", status_code=202)
+async def compile_materials(course_id: int, files: list[UploadFile] = File(...), db: Session = Depends(get_db)):
+    """Save the entire batch before queueing, so parsing never blocks the upload request."""
+    course = db.get(Course, course_id)
+    if not course:
+        raise HTTPException(404, "课程不存在")
+    if jobs.is_active(course_id):
+        raise HTTPException(409, "已有编课任务正在运行")
+    if not files:
+        raise HTTPException(422, "请选择资料")
+    base = upload_service.UPLOAD_DIR / str(course_id)
+    directory = base / ".pending" / uuid.uuid4().hex
+    directory.mkdir(parents=True, exist_ok=True)
+    entries = []
+    paths = []
+    queued = False
+    try:
+        for file in files:
+            filename = Path(file.filename or "").name
+            suffix = Path(filename).suffix.lower()
+            if suffix not in ALLOWED_EXTS:
+                raise HTTPException(422, f"不支持的资料格式：{filename}")
+            limit = int(os.environ.get("VIDEO_UPLOAD_MAX_BYTES", str(1024 * 1024 * 1024))) if suffix in upload_service.VIDEO_EXTS else MAX_TEXT_BYTES
+            pending = directory / f"{uuid.uuid4().hex}.upload"
+            paths.append(pending)
+            digest = hashlib.sha256()
+            total = 0
+            with pending.open("wb") as stream:
+                while chunk := await file.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > limit:
+                        raise HTTPException(413, f"资料太大：{filename}")
+                    digest.update(chunk)
+                    stream.write(chunk)
+            if not total:
+                raise HTTPException(422, f"资料为空：{filename}")
+            entries.append({"filename": filename, "path": pending.relative_to(base).as_posix(), "digest": digest.hexdigest()})
+        queued = await run_in_threadpool(jobs.enqueue_material_build, db, course, entries)
+        if not queued:
+            raise HTTPException(409, "已有编课任务正在运行")
+        return {"course_id": course_id, "status": "queued"}
+    finally:
+        if not queued:
+            for path in paths:
+                path.unlink(missing_ok=True)
+            directory.rmdir()
 
 
 @router.get("/courses/{course_id}/resources/{resource_id}/pages/{page}")

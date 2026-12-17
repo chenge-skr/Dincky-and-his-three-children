@@ -3,6 +3,13 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 
+const PHASE_LABELS: Record<string, string> = {
+  material_queue: "资料已排队", parse_material: "读取课件与 OCR", render_material: "准备证据定位",
+  analyze_material: "分析资料中的知识点", compile_material: "生成课程内容", material_stage_ready: "关卡就绪",
+  material_failed: "部分资料处理失败", search: "检索教学资料", SourceAnalyst: "资料分析", EvidenceCurator: "整理证据",
+  LessonComposer: "生成讲解", ExampleDesigner: "设计例题", AssessmentDesigner: "生成测评", ReviewPanel: "课程质检",
+};
+
 export default function Build() {
   const { courseId } = useParams();
   const id = Number(courseId);
@@ -85,13 +92,14 @@ export default function Build() {
 
   return (
     <div className="mx-auto flex min-h-full max-w-[430px] flex-col bg-slate-50 px-5 pt-16 pb-12">
-      <p className="text-xs tracking-widest text-slate-400">正在编课</p>
+      <p className="text-xs tracking-widest text-slate-400">{data.ready ? "编课完成" : data.status === "failed" ? "编课需要处理" : "正在编课"}</p>
       <h1 className="mt-2 text-2xl font-semibold text-slate-900">首关就绪后就能开始学习</h1>
       <p className="mt-1 text-sm text-slate-500">首关准备好就能学，其余内容后台继续补。</p>
 
       {working && (
         <p className="mt-4 rounded-xl bg-blue-50 px-3 py-2 text-[11px] leading-5 text-blue-700">
-          后台构建中（阶段：{data.job_phase ?? "准备中"}），页面会自动刷新，不需要保持强制等待。
+          后台构建中（{PHASE_LABELS[data.job_phase ?? ""] ?? data.job_phase ?? "准备中"}），页面会自动刷新，可以先离开本页。
+          {traces.data?.length ? <span className="mt-1 block">{traces.data[traces.data.length - 1].message}</span> : null}
         </p>
       )}
 
@@ -122,7 +130,7 @@ export default function Build() {
 
       <div className="mt-6 space-y-2">
         {(data.steps ?? []).map((step, i) => {
-          const done = i < visible;
+          const done = data.ready && i < visible;
           return (
             <div
               key={step.key}

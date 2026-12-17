@@ -14,6 +14,7 @@ class CourseCreate(BaseModel):
     daily_minutes: int = Field(default=30, ge=5, le=240)
     async_build: bool = False
     force_custom: bool = False
+    await_materials: bool = False
 
 
 class CourseOut(BaseModel):

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { IntakeResult, Mode } from "../api/types";
 
@@ -12,12 +12,14 @@ const MODES: { key: Mode; name: string; desc: string }[] = [
 
 export default function Home() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const showForm = params.get("new") === "1";
 
   const [subject, setSubject] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [createProgress, setCreateProgress] = useState("");
+  const [pendingCourseId, setPendingCourseId] = useState<number | null>(null);
   const [goal, setGoal] = useState("期末备考");
   const [mode, setMode] = useState<Mode>("steady");
   const [days, setDays] = useState(7);
@@ -56,33 +58,36 @@ export default function Home() {
 
   const create = useMutation({
     mutationFn: async () => {
-      const course = await api.createCourse({
+      setCreateProgress("正在创建课程…");
+      const course = pendingCourseId != null && files.length > 0 ? await api.course(pendingCourseId) : await api.createCourse({
         pack_id: "",
         subject: subject.trim() || "我的主题",
         goal_type: goal,
         mode,
         deadline_days: days,
         daily_minutes: minutes,
-        // 没选文件时走后台检索建课；选了文件则先同步建课再逐个上传，避免解析竞态。
         async_build: files.length === 0,
-        // 选了用户资料就按资料驱动生成，不再命中同名预置课包。
         force_custom: files.length > 0,
+        await_materials: files.length > 0,
       });
-      const failures: string[] = [];
-      for (let index = 0; index < files.length; index += 1) {
-        setCreateProgress(`正在上传 ${index + 1}/${files.length}：${files[index].name}`);
+      if (files.length) {
+        setPendingCourseId(course.id);
+        setCreateProgress(`正在提交 ${files.length} 份资料，解析将在后台进行…`);
         try {
-          await api.upload(course.id, files[index]);
+          await api.compileMaterials(course.id, files);
         } catch (error) {
-          // 单个文件失败不阻塞其余资料和建课，失败列表带到建课页提示。
-          failures.push(`${files[index].name}：${String(error)}`);
+          const state = await api.build(course.id).catch(() => null);
+          if (state?.status !== "building" && state?.job_status !== "done") throw error;
         }
       }
       setCreateProgress("");
-      return { course, failures };
+      return course;
     },
-    onSuccess: ({ course, failures }) =>
-      navigate(`/courses/${course.id}/build`, { state: { uploadFailures: failures } }),
+    onSuccess: (course) => {
+      setPendingCourseId(null);
+      queryClient.invalidateQueries({ queryKey: ["courses"] });
+      navigate(`/courses/${course.id}/build`);
+    },
     onError: () => setCreateProgress(""),
   });
 
@@ -155,6 +160,7 @@ export default function Home() {
                 setParseError("");
                 setHistory([]);
                 setClarifyDraft("");
+                setPendingCourseId(null);
               }}
               className="text-xs text-slate-400"
             >
