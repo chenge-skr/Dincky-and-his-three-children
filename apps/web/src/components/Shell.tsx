@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
+import { usePrefs } from "../prefs";
 
 const MODE_DOT: Record<string, string> = {
   fast: "bg-amber-400",
@@ -34,6 +35,7 @@ export default function Shell() {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
+  const { t } = usePrefs();
   const match = location.pathname.match(/^\/courses\/(\d+)/);
   const cid = match ? Number(match[1]) : null;
   const courses = useQuery({ queryKey: ["courses"], queryFn: () => api.courses() });
@@ -82,9 +84,9 @@ export default function Shell() {
 
   const functions = cid
     ? [
-        { label: "学习总览", to: `/courses/${cid}` },
-        { label: "复习队列", to: `/courses/${cid}/reviews` },
-        { label: "学习报告", to: `/courses/${cid}/report` },
+        { label: t("学习总览"), to: `/courses/${cid}` },
+        { label: t("错题重练"), to: `/courses/${cid}/reviews` },
+        { label: t("学习报告"), to: `/courses/${cid}/report` },
       ]
     : [];
 
@@ -107,12 +109,12 @@ export default function Shell() {
             onClick={() => go("/?new=1")}
             className="flex w-full items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
           >
-            <span className="text-base leading-none">＋</span> 新主题
+            <span className="text-base leading-none">＋</span> {t("新主题")}
           </button>
         </div>
 
         <div className="mt-4 flex-1 overflow-y-auto px-3 pb-4">
-          <p className="px-1 pb-1 text-[11px] text-slate-400">主题</p>
+          <p className="px-1 pb-1 text-[11px] text-slate-400">{t("主题")}</p>
           <div className="space-y-1">
             {courses.data?.map((c) => (
               <div key={c.id} className="flex items-center gap-0.5">
@@ -156,14 +158,14 @@ export default function Shell() {
               </div>
             ))}
             {courses.data?.length === 0 && (
-              <p className="px-2 text-[11px] text-slate-400">还没有主题</p>
+              <p className="px-2 text-[11px] text-slate-400">{t("还没有主题")}</p>
             )}
           </div>
 
           {functions.length > 0 && (
             <>
               <p className="mt-5 px-1 pb-1 text-[11px] text-slate-400">
-                功能 · {active?.subject ?? ""}
+                {t("功能")} · {active?.subject ?? ""}
               </p>
               <div className="space-y-0.5">
                 {functions.map((f) => (
@@ -182,6 +184,54 @@ export default function Shell() {
               </div>
             </>
           )}
+
+          <div className="mt-5 border-t border-slate-200 pt-3">
+            <button
+              onClick={() => go("/settings")}
+              className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] ${
+                location.pathname === "/settings"
+                  ? "bg-slate-100 text-slate-900"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="h-4 w-4 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.88 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 8.9a1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.88.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.88V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z" />
+              </svg>
+              {t("设置")}
+            </button>
+            <button
+              onClick={() => go("/feedback")}
+              className={`mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-[13px] ${
+                location.pathname === "/feedback"
+                  ? "bg-slate-100 text-slate-900"
+                  : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="h-4 w-4 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+              {t("意见反馈")}
+            </button>
+          </div>
         </div>
       </aside>
 

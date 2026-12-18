@@ -235,13 +235,16 @@ def test_migrations_are_idempotent():
 
     from app.core.migrations import run_migrations
 
+    from app.core.migrations import MIGRATIONS
+
     engine = create_engine("sqlite://")
     assert {
         "0001_baseline",
         "0002_content_review",
         "0003_multiagent_control_plane",
         "0004_learning_mode",
+        "0005_user_feedback",
     } <= set(run_migrations(engine))
     assert run_migrations(engine) == []
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT COUNT(*) FROM schema_migrations")).scalar() == 4
+        assert conn.execute(text("SELECT COUNT(*) FROM schema_migrations")).scalar() == len(MIGRATIONS)

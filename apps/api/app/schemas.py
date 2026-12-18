@@ -603,3 +603,30 @@ class MasteryOut(BaseModel):
     dimensions: dict[str, dict]
     updated_at: datetime | None = None
     knowledge: dict[str, dict] = Field(default_factory=dict)
+
+
+class FeedbackIn(BaseModel):
+    client_id: str = Field(default="", max_length=64)
+    type: str = Field(default="issue", pattern="^(issue|suggest|other)$")
+    rating: int = Field(default=0, ge=0, le=5)
+    content: str = Field(default="", max_length=4000)
+    images: list[str] = Field(default_factory=list)
+    page: str = Field(default="", max_length=256)
+    contact: str = Field(default="", max_length=128)
+
+
+class FeedbackOut(BaseModel):
+    id: int
+    type: str
+    rating: int
+    content: str
+    images: list[str]
+    page: str = ""
+    contact: str = ""
+    status: str
+    created_at: datetime | None = None
+
+
+class FeedbackListOut(BaseModel):
+    items: list[FeedbackOut]
+    total: int

@@ -9,6 +9,9 @@ import type {
   DeleteCourseResult,
   EventResponse,
   EvidenceItem,
+  FeedbackItem,
+  FeedbackList,
+  FeedbackType,
   GoalInfo,
   IntakeResult,
   Mastery,
@@ -190,6 +193,15 @@ export const api = {
     request<{ course_id: number; stage_id: number | null; cursor: number }>(`/handoff/${token}`),
   reviews: (courseId: number) => request<Reviews>(`/courses/${courseId}/reviews`),
   report: (courseId: number) => request<ReportInfo>(`/courses/${courseId}/report`),
+  createFeedback: (body: {
+    client_id: string;
+    type: FeedbackType;
+    rating: number;
+    content: string;
+    images: string[];
+  }) => request<FeedbackItem>("/feedback", { method: "POST", body: JSON.stringify(body) }),
+  myFeedback: (clientId: string) =>
+    request<FeedbackList>(`/feedback?client_id=${encodeURIComponent(clientId)}`),
   diffs: (courseId: number) =>
     request<{ diffs: DiffItem[] }>(`/courses/${courseId}/diffs`).then((r) => r.diffs),
   traces: (courseId: number) =>

@@ -1,0 +1,121 @@
+import { useNavigate } from "react-router-dom";
+import { usePrefs, type FontSize, type Lang, type Theme } from "../prefs";
+
+type Option<T extends string> = { value: T; label: string; hint?: string };
+
+const THEMES: Option<Theme>[] = [
+  { value: "light", label: "浅色" },
+  { value: "dark", label: "深色" },
+];
+
+const FONT_SIZES: Option<FontSize>[] = [
+  { value: "small", label: "小" },
+  { value: "medium", label: "中" },
+  { value: "large", label: "大" },
+];
+
+const LANGS: Option<Lang>[] = [
+  { value: "zh", label: "中文" },
+  { value: "en", label: "英文" },
+];
+
+function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: Option<T>[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="mt-3 grid grid-flow-col auto-cols-fr gap-2">
+      {options.map((option) => {
+        const active = value === option.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            onClick={() => onChange(option.value)}
+            aria-pressed={active}
+            className={`rounded-xl border px-3 py-2.5 text-sm transition ${
+              active
+                ? "border-blue-600 bg-blue-50 font-medium text-blue-700"
+                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function Settings() {
+  const navigate = useNavigate();
+  const { theme, fontSize, lang, setTheme, setFontSize, setLang, reset, t } =
+    usePrefs();
+
+  return (
+    <div className="mx-auto min-h-full max-w-[720px] bg-slate-50 px-5 pt-8 pb-16">
+      <button onClick={() => navigate(-1)} className="text-sm text-slate-400">
+        {t("← 返回")}
+      </button>
+      <h1 className="mt-3 text-2xl font-semibold text-slate-900">
+        {t("偏好设置")}
+      </h1>
+      <p className="mt-1 text-xs leading-6 text-slate-500">
+        {t("在这里调整外观、字号和界面语言。设置会自动保存在本机。")}
+      </p>
+
+      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 className="text-base font-medium text-slate-900">{t("外观主题")}</h2>
+        <p className="mt-1 text-xs text-slate-500">
+          {t("主题与字号立即生效；界面语言会应用到导航和主要页面。")}
+        </p>
+        <Segmented options={THEMES} value={theme} onChange={setTheme} />
+      </section>
+
+      <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 className="text-base font-medium text-slate-900">{t("字号大小")}</h2>
+        <p className="mt-1 text-xs text-slate-500">
+          {t("调整全站文字大小，移动端阅读更舒适。")}
+        </p>
+        <Segmented options={FONT_SIZES.map((o) => ({ ...o, label: t(o.label) }))} value={fontSize} onChange={setFontSize} />
+      </section>
+
+      <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 className="text-base font-medium text-slate-900">{t("界面语言")}</h2>
+        <p className="mt-1 text-xs leading-5 text-slate-500">
+          {t("课程内容（题目、资料、AI 生成内容）保持原语言，不受此设置影响。")}
+        </p>
+        <Segmented options={LANGS} value={lang} onChange={setLang} />
+      </section>
+
+      <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-medium text-slate-900">{t("当前设置")}</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              {t("主题")}: {t(theme === "dark" ? "深色" : "浅色")} · {t("字号大小")}:{" "}
+              {t(fontSize === "small" ? "小" : fontSize === "large" ? "大" : "中")} ·{" "}
+              {t("界面语言")}: {t(lang === "en" ? "英文" : "中文")}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={reset}
+            className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50"
+          >
+            {t("恢复默认")}
+          </button>
+        </div>
+        <p className="mt-3 flex items-center gap-1 text-xs text-emerald-700">
+          <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          {t("设置已保存")}
+        </p>
+      </section>
+    </div>
+  );
+}

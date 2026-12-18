@@ -12,6 +12,9 @@ import Stage from "./pages/Stage";
 import Reviews from "./pages/Reviews";
 import Report from "./pages/Report";
 import Shell from "./components/Shell";
+import Settings from "./pages/Settings";
+import Feedback from "./pages/Feedback";
+import { PrefsProvider } from "./prefs";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -32,10 +35,13 @@ if ("serviceWorker" in navigator) {
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
+      <PrefsProvider>
+        <BrowserRouter>
         <Routes>
           <Route element={<Shell />}>
             <Route path="/" element={<Home />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/feedback" element={<Feedback />} />
             <Route path="/courses/:courseId/build" element={<Build />} />
             <Route path="/courses/:courseId" element={<Course />} />
             <Route path="/courses/:courseId/reviews" element={<Reviews />} />
@@ -52,7 +58,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/handoff/:token" element={<Handoff />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </BrowserRouter>
+        </BrowserRouter>
+      </PrefsProvider>
     </QueryClientProvider>
   </React.StrictMode>,
 );

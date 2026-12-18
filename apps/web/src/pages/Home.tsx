@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { IntakeResult, Mode } from "../api/types";
+import { usePrefs } from "../prefs";
 
 const MODES: { key: Mode; name: string; desc: string }[] = [
   { key: "fast", name: "速成", desc: "只学高频考点与必要先修" },
@@ -10,9 +11,12 @@ const MODES: { key: Mode; name: string; desc: string }[] = [
   { key: "deep", name: "厚积薄发", desc: "全部知识点 + 1.2 倍练习与更多复习" },
 ];
 
+// 建课选项的中文name/desc经 t() 翻译，保持字典 key 与原值一致。
+
 export default function Home() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { t } = usePrefs();
   const [params, setParams] = useSearchParams();
   const showForm = params.get("new") === "1";
 
@@ -154,9 +158,9 @@ export default function Home() {
     <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4 pb-4 pt-10">
       {!showForm ? (
         <div className="flex flex-1 flex-col items-center justify-center text-center">
-          <h1 className="text-2xl font-semibold text-slate-900">今天想学点什么？</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">{t("今天想学点什么？")}</h1>
           <p className="mt-2 text-sm text-slate-500">
-            给我目标和时间，我把资料编成一关一关的短课。
+            {t("给我目标和时间，我把资料编成一关一关的短课。")}
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-2">
               {packs.data?.map((p) => (
@@ -180,7 +184,7 @@ export default function Home() {
       ) : (
         <div className="flex-1 space-y-4">
           <div className="flex items-center justify-between">
-            <span className="rounded-full bg-slate-900 px-3 py-1 text-[11px] text-white">新主题</span>
+            <span className="rounded-full bg-slate-900 px-3 py-1 text-[11px] text-white">{t("新主题")}</span>
             <button
               onClick={() => {
                 setParams({});
@@ -192,7 +196,7 @@ export default function Home() {
               }}
               className="text-xs text-slate-400"
             >
-              取消
+              {t("取消")}
             </button>
           </div>
 
@@ -256,32 +260,32 @@ export default function Home() {
           )}
 
           <label className="block rounded-2xl border border-slate-200 bg-white p-4">
-            <span className="text-xs font-medium text-slate-500">学什么</span>
+            <span className="text-xs font-medium text-slate-500">{t("学什么")}</span>
             <input
               autoFocus
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               className="mt-1 w-full bg-transparent text-base outline-none"
-              placeholder="例如：线性代数、概率论、Python 入门"
+              placeholder={t("例如：线性代数、概率论、Python 入门")}
             />
           </label>
 
           <label className="block rounded-2xl border border-slate-200 bg-white p-4">
-            <span className="text-xs font-medium text-slate-500">学到什么程度</span>
+            <span className="text-xs font-medium text-slate-500">{t("学到什么程度")}</span>
             <select
               className="mt-1 w-full bg-transparent text-base outline-none"
               value={goal}
               onChange={(e) => setGoal(e.target.value)}
             >
-              <option>期末备考</option>
-              <option>考研</option>
-              <option>补基础</option>
-              <option>就业</option>
+              <option value="期末备考">{t("期末备考")}</option>
+              <option value="考研">{t("考研")}</option>
+              <option value="补基础">{t("补基础")}</option>
+              <option value="就业">{t("就业")}</option>
             </select>
           </label>
 
           <section>
-            <p className="mb-2 px-1 text-xs font-medium text-slate-500">用哪种强度</p>
+            <p className="mb-2 px-1 text-xs font-medium text-slate-500">{t("用哪种强度")}</p>
             <div className="space-y-2">
               {MODES.map((item) => {
                 const active = mode === item.key;
@@ -294,10 +298,10 @@ export default function Home() {
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-base font-medium text-slate-900">{item.name}</span>
-                      {active && <span className="text-xs text-blue-600">已选</span>}
+                      <span className="text-base font-medium text-slate-900">{t(item.name)}</span>
+                      {active && <span className="text-xs text-blue-600">{t("已选")}</span>}
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">{item.desc}</p>
+                    <p className="mt-1 text-xs text-slate-500">{t(item.desc)}</p>
                   </button>
                 );
               })}
@@ -305,7 +309,7 @@ export default function Home() {
           </section>
 
           <section>
-            <p className="mb-2 px-1 text-xs font-medium text-slate-500">内容方式</p>
+            <p className="mb-2 px-1 text-xs font-medium text-slate-500">{t("内容方式")}</p>
             <div className="grid grid-cols-2 gap-2">
               {([
                 ["source", "资料优先", "原文摘录 + 规则题，无 Key 也能完整学习"],
@@ -318,10 +322,10 @@ export default function Home() {
                   className={`rounded-2xl border p-3 text-left transition ${learningMode === key ? "border-blue-600 bg-blue-50" : "border-slate-200 bg-white"}`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium text-slate-900">{name}</span>
-                    {learningMode === key && <span className="text-[11px] text-blue-600">已选</span>}
+                    <span className="text-sm font-medium text-slate-900">{t(name)}</span>
+                    {learningMode === key && <span className="text-[11px] text-blue-600">{t("已选")}</span>}
                   </div>
-                  <p className="mt-1 text-[11px] leading-5 text-slate-500">{desc}</p>
+                  <p className="mt-1 text-[11px] leading-5 text-slate-500">{t(desc)}</p>
                 </button>
               ))}
             </div>
@@ -329,7 +333,7 @@ export default function Home() {
 
           <div className="grid grid-cols-2 gap-3">
             <label className="rounded-2xl border border-slate-200 bg-white p-4">
-              <span className="text-xs font-medium text-slate-500">多久学完（天）</span>
+              <span className="text-xs font-medium text-slate-500">{t("多久学完（天）")}</span>
               <input
                 type="number"
                 min={1}
@@ -339,7 +343,7 @@ export default function Home() {
               />
             </label>
             <label className="rounded-2xl border border-slate-200 bg-white p-4">
-              <span className="text-xs font-medium text-slate-500">每天（分钟）</span>
+              <span className="text-xs font-medium text-slate-500">{t("每天（分钟）")}</span>
               <input
                 type="number"
                 min={5}
@@ -503,7 +507,7 @@ export default function Home() {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               rows={1}
-              placeholder="描述你想学什么，例如：概率论期末冲刺，7 天"
+              placeholder={t("描述你想学什么，例如：概率论期末冲刺，7 天")}
               className="max-h-32 flex-1 resize-none bg-transparent px-1 py-2 text-sm outline-none"
             />
             <button
@@ -511,7 +515,7 @@ export default function Home() {
               disabled={!draft.trim() || parseText.isPending}
               className="rounded-lg bg-slate-900 px-3 py-2 text-xs text-white disabled:opacity-40"
             >
-              {parseText.isPending ? "解析中…" : "发送"}
+              {parseText.isPending ? t("解析中…") : t("发送")}
             </button>
           </form>
         ) : (
@@ -520,7 +524,7 @@ export default function Home() {
             disabled={create.isPending}
             className="w-full rounded-xl bg-slate-900 py-3 text-sm font-medium text-white disabled:opacity-40"
           >
-            {create.isPending ? createProgress || "正在编课…" : "开始"}
+            {create.isPending ? createProgress || t("正在编课…") : t("开始")}
           </button>
         )}
       </div>

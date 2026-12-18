@@ -66,6 +66,19 @@ MIGRATIONS: list[tuple[str, list[str]]] = [
             "AND json_extract(cards.payload, '$.authored_by') = 'llm')",
         ],
     ),
+    (
+        "0005_user_feedback",
+        [
+            "CREATE TABLE IF NOT EXISTS feedback ("
+            "id INTEGER PRIMARY KEY, client_id VARCHAR(64) NOT NULL, "
+            "type VARCHAR(24) DEFAULT 'issue', rating INTEGER DEFAULT 0, "
+            "content TEXT DEFAULT '', images JSON DEFAULT '[]', "
+            "page VARCHAR(256) DEFAULT '', contact VARCHAR(128) DEFAULT '', "
+            "status VARCHAR(24) DEFAULT 'pending', created_at DATETIME)",
+            "CREATE INDEX IF NOT EXISTS ix_feedback_client_id ON feedback(client_id)",
+            "CREATE INDEX IF NOT EXISTS ix_feedback_status ON feedback(status)",
+        ],
+    ),
 ]
 
 

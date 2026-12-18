@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { UploadResult } from "../api/types";
 import OfflineBanner from "../components/OfflineBanner";
 import VideoLibrary from "../components/VideoLibrary";
+import CourseRadar from "../components/CourseRadar";
 
 export default function Course() {
   const { courseId } = useParams();
@@ -26,6 +27,7 @@ export default function Course() {
   const reviews = useQuery({ queryKey: ["reviews", id], queryFn: () => api.reviews(id) });
   const diffs = useQuery({ queryKey: ["diffs", id], queryFn: () => api.diffs(id) });
   const provenance = useQuery({ queryKey: ["provenance", id], queryFn: () => api.provenance(id) });
+  const mastery = useQuery({ queryKey: ["mastery", id], queryFn: () => api.mastery(id) });
 
   const upload = useMutation({
     mutationFn: async (selected: File[]) => {
@@ -315,6 +317,10 @@ export default function Course() {
                   ))}
                 </div>
               </section>
+            )}
+
+            {mastery.data && Object.keys(mastery.data.dimensions ?? {}).length > 0 && (
+              <CourseRadar courseId={id} dimensions={mastery.data.dimensions} />
             )}
 
             <section className="rounded-2xl border border-slate-200 bg-white p-4">

@@ -12,6 +12,7 @@ from .routers import (
     catalog,
     courses,
     events,
+    feedback,
     health,
     intake,
     qa,
@@ -54,3 +55,4 @@ app.include_router(qa.router, tags=["qa"])
 app.include_router(catalog.router, tags=["packs"])
 app.include_router(sharing.router, tags=["sharing"])
 app.include_router(intake.router, tags=["intake"])
+app.include_router(feedback.router, tags=["feedback"])

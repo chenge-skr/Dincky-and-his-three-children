@@ -438,3 +438,20 @@ class SearchJob(Base):
     status: Mapped[str] = mapped_column(String(24), default="queued")
     results: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Feedback(Base):
+    """用户意见反馈：问题反馈/功能建议/其他，含星级与截图（base64 内嵌）。"""
+
+    __tablename__ = "feedback"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(64), index=True)  # 浏览器匿名标识
+    type: Mapped[str] = mapped_column(String(24), default="issue")  # issue/suggest/other
+    rating: Mapped[int] = mapped_column(Integer, default=0)  # 0=未评分，1-5
+    content: Mapped[str] = mapped_column(Text, default="")
+    images: Mapped[list] = mapped_column(JSON, default=list)  # data URL 列表
+    page: Mapped[str] = mapped_column(String(256), default="")  # 提交时所在页面
+    contact: Mapped[str] = mapped_column(String(128), default="")
+    status: Mapped[str] = mapped_column(String(24), default="pending")  # pending/resolved
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

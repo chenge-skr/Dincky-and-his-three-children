@@ -58,6 +58,56 @@
   font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   color: #17352a;
   background: #f5f1e8;
+  --app-font-ratio: 1;
+}
+
+/* 深色主题：覆盖 Tailwind @theme 生成的颜色变量，全站类名自动换肤。 */
+[data-theme="dark"] {
+  --color-white: #1c2a22;
+  --color-slate-50: #141e18;
+  --color-slate-100: #1d2a22;
+  --color-slate-200: #2b3d32;
+  --color-slate-300: #3d5445;
+  --color-slate-400: #8a9d8e;
+  --color-slate-500: #a9baab;
+  --color-slate-600: #c6d2c7;
+  --color-slate-700: #dde6dd;
+  --color-slate-800: #edf3ed;
+  --color-slate-900: #f7faf6;
+  --color-slate-950: #ffffff;
+  --color-blue-50: #1a2c23;
+  --color-blue-100: #223a2d;
+  --color-blue-200: #2e503e;
+  --color-blue-300: #3f6b54;
+  --color-blue-400: #5b8f74;
+  --color-blue-500: #7fb195;
+  --color-blue-600: #a6cdb7;
+  --color-blue-700: #c5e0d0;
+  --color-blue-800: #dceee3;
+  --color-blue-900: #eaf6ef;
+  --color-emerald-50: #16291f;
+  --color-emerald-200: #2c5740;
+  --color-emerald-600: #6fae8a;
+  --color-emerald-700: #93c9a9;
+  --color-emerald-800: #b8dfc8;
+  --color-amber-50: #2a2413;
+  --color-amber-100: #3a3119;
+  --color-amber-200: #554725;
+  --color-amber-700: #d1ab5c;
+  --color-amber-800: #e2c180;
+  --color-amber-900: #efd7a3;
+  --color-red-50: #2c1a15;
+  --color-red-200: #5c2e22;
+  --color-red-500: #e08b74;
+  --color-red-600: #eda58f;
+  --color-red-700: #f3c0ad;
+  --color-red-800: #f8d9cc;
+  color-scheme: dark;
+}
+
+[data-theme="dark"] body {
+  background: #141e18;
+  color: #f7faf6;
 }
 
 html,
@@ -66,31 +116,37 @@ body,
   height: 100%;
 }
 
+html {
+  /* 缩放根字号，Tailwind 的 text-xs/sm/base 等 rem 字号会整体跟随。 */
+  font-size: calc(16px * var(--app-font-ratio));
+}
+
 body {
   margin: 0;
-  font-size: 17px;
+  font-size: 1.0625rem;
   -webkit-font-smoothing: antialiased;
 }
 
-/* 项目中仍有少量绝对像素字号，统一上移一档，避免它们比正文小太多。 */
+/* 项目中仍有少量绝对像素字号，统一上移一档，避免它们比正文小太多。
+   同时乘以字号比例，让设置里的字号档位对这些硬编码字号同样生效。 */
 [class~="text-[10px]"] {
-  font-size: 12px;
+  font-size: calc(12px * var(--app-font-ratio));
 }
 
 [class~="text-[11px]"] {
-  font-size: 13px;
+  font-size: calc(13px * var(--app-font-ratio));
 }
 
 [class~="text-[12px]"] {
-  font-size: 14px;
+  font-size: calc(14px * var(--app-font-ratio));
 }
 
 [class~="text-[13px]"] {
-  font-size: 15px;
+  font-size: calc(15px * var(--app-font-ratio));
 }
 
 [class~="text-[15px]"] {
-  font-size: 17px;
+  font-size: calc(17px * var(--app-font-ratio));
 }
 
 button {

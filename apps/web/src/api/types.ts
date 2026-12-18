@@ -539,3 +539,22 @@ export interface TraceItem {
   payload: Record<string, unknown>;
   created_at: string;
 }
+
+export type FeedbackType = "issue" | "suggest" | "other";
+
+export interface FeedbackItem {
+  id: number;
+  type: FeedbackType;
+  rating: number;
+  content: string;
+  images: string[];
+  page: string;
+  contact: string;
+  status: "pending" | "resolved";
+  created_at: string;
+}
+
+export interface FeedbackList {
+  items: FeedbackItem[];
+  total: number;
+}
