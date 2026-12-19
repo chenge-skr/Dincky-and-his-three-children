@@ -6,6 +6,7 @@ import type { EventResponse } from "../api/types";
 import VideoPlayer from "../components/VideoPlayer";
 import OfflineBanner from "../components/OfflineBanner";
 import LearningTutor from "../components/LearningTutor";
+import Pet from "../pet/Pet";
 import { useOnline } from "../hooks/useOnline";
 
 const TYPE_LABEL: Record<string, string> = {
@@ -51,6 +52,12 @@ export default function Stage() {
     null,
   );
 
+  const refreshLearningStats = () => {
+    for (const key of ["today", "reviews", "mastery"]) {
+      queryClient.invalidateQueries({ queryKey: [key, id] });
+    }
+  };
+
   const reset = () => {
     setSelected(null);
     setFeedback(null);
@@ -69,7 +76,10 @@ export default function Stage() {
         question_id: card?.payload.question_id,
         selected: optionId,
       }),
-    onSuccess: (res) => setFeedback(res),
+    onSuccess: (res) => {
+      setFeedback(res);
+      refreshLearningStats();
+    },
   });
 
   const help = useMutation({
@@ -84,7 +94,10 @@ export default function Stage() {
 
   const skip = useMutation({
     mutationFn: () => api.event(id, { type: "skip" }),
-    onSuccess: () => refresh(),
+    onSuccess: () => {
+      refreshLearningStats();
+      refresh();
+    },
   });
 
   const back = useMutation({
@@ -160,6 +173,9 @@ export default function Stage() {
           />
         </div>
         <p className="mt-2 text-[11px] text-slate-400">{current.data!.concept}</p>
+        <div className="mt-3">
+          <Pet inLesson answerFeedback={feedback} />
+        </div>
       </header>
 
       <main className="flex-1 px-5 pt-2">

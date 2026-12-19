@@ -264,6 +264,9 @@ export interface Citation {
   bbox?: number[] | null;
   image_url?: string | null;
   page?: number | null;
+  derived?: boolean;
+  visual_kind?: string | null;
+  structured?: Record<string, unknown> | null;
 }
 
 export interface AskVideoResponse {

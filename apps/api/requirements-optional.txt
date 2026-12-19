@@ -15,3 +15,12 @@ pymupdf>=1.24
 # faster-whisper>=1.1
 # torch>=2.0
 # transformers>=4.40
+# 图表、示意图及分式结构的像素几何解析
+opencv-python-headless>=4.8
+# 专用公式/图表模型：ONNX Runtime、分词器、LaTeX 语法、Pix2Struct 图像处理
+# 在 Python 3.13 / transformers 5.x 本地验证。
+onnxruntime>=1.17
+tokenizers>=0.20
+lark>=1.1,<2
+sentencepiece>=0.2,<0.3
+transformers>=5.0,<6

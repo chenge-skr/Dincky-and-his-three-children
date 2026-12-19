@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 
 const PHASE_LABELS: Record<string, string> = {
+  video_scan_audio: "扫描视频与语音", video_adaptive_frames: "知识增益抽帧", video_multimodal_encoding: "计算视频多模态特征", video_structured_vision: "解析公式与图表", video_alignment: "构建时序知识图", video_curriculum: "生成视频学习关卡",
   material_queue: "资料已排队", parse_material: "读取课件与 OCR", render_material: "准备证据定位",
   analyze_material: "分析资料中的知识点", compile_material: "生成课程内容", material_stage_ready: "关卡就绪",
   material_failed: "部分资料处理失败", search: "检索教学资料", SourceAnalyst: "资料分析", EvidenceCurator: "整理证据",

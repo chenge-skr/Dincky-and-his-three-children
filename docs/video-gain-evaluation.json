@@ -1,0 +1,1198 @@
+{
+  "training": {
+    "train_lectures": 36,
+    "validation_lectures": 10,
+    "train_frames": 2907,
+    "positives": 826,
+    "validation_frames": 877,
+    "pilot_train_lectures": 6,
+    "pilot_validation_lectures": 2,
+    "label": "first two seconds of independently scripted novel teaching state"
+  },
+  "training_seconds": 79.36,
+  "validation_loss": 0.3287936211008613,
+  "epoch": 105,
+  "held_out_synthetic_movies": [
+    {
+      "seed": 200,
+      "duration_seconds": 88,
+      "results": {
+        "6": {
+          "uniform": {
+            "events": 11,
+            "covered": 5,
+            "boundary": 1,
+            "useful": 5,
+            "selected": 6
+          },
+          "rules": {
+            "events": 11,
+            "covered": 3,
+            "boundary": 3,
+            "useful": 3,
+            "selected": 6
+          },
+          "learned": {
+            "events": 11,
+            "covered": 5,
+            "boundary": 5,
+            "useful": 5,
+            "selected": 6
+          }
+        },
+        "10": {
+          "uniform": {
+            "events": 11,
+            "covered": 8,
+            "boundary": 1,
+            "useful": 8,
+            "selected": 10
+          },
+          "rules": {
+            "events": 11,
+            "covered": 5,
+            "boundary": 4,
+            "useful": 5,
+            "selected": 10
+          },
+          "learned": {
+            "events": 11,
+            "covered": 7,
+            "boundary": 7,
+            "useful": 8,
+            "selected": 10
+          }
+        },
+        "14": {
+          "uniform": {
+            "events": 11,
+            "covered": 10,
+            "boundary": 6,
+            "useful": 11,
+            "selected": 14
+          },
+          "rules": {
+            "events": 11,
+            "covered": 7,
+            "boundary": 6,
+            "useful": 7,
+            "selected": 14
+          },
+          "learned": {
+            "events": 11,
+            "covered": 9,
+            "boundary": 9,
+            "useful": 10,
+            "selected": 14
+          }
+        }
+      }
+    },
+    {
+      "seed": 201,
+      "duration_seconds": 87,
+      "results": {
+        "6": {
+          "uniform": {
+            "events": 11,
+            "covered": 6,
+            "boundary": 3,
+            "useful": 6,
+            "selected": 6
+          },
+          "rules": {
+            "events": 11,
+            "covered": 1,
+            "boundary": 1,
+            "useful": 1,
+            "selected": 6
+          },
+          "learned": {
+            "events": 11,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 6,
+            "selected": 6
+          }
+        },
+        "10": {
+          "uniform": {
+            "events": 11,
+            "covered": 6,
+            "boundary": 2,
+            "useful": 6,
+            "selected": 10
+          },
+          "rules": {
+            "events": 11,
+            "covered": 3,
+            "boundary": 2,
+            "useful": 3,
+            "selected": 10
+          },
+          "learned": {
+            "events": 11,
+            "covered": 7,
+            "boundary": 7,
+            "useful": 8,
+            "selected": 10
+          }
+        },
+        "14": {
+          "uniform": {
+            "events": 11,
+            "covered": 11,
+            "boundary": 6,
+            "useful": 12,
+            "selected": 14
+          },
+          "rules": {
+            "events": 11,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 7,
+            "selected": 14
+          },
+          "learned": {
+            "events": 11,
+            "covered": 10,
+            "boundary": 10,
+            "useful": 11,
+            "selected": 14
+          }
+        }
+      }
+    },
+    {
+      "seed": 202,
+      "duration_seconds": 85,
+      "results": {
+        "6": {
+          "uniform": {
+            "events": 14,
+            "covered": 5,
+            "boundary": 1,
+            "useful": 5,
+            "selected": 6
+          },
+          "rules": {
+            "events": 14,
+            "covered": 4,
+            "boundary": 4,
+            "useful": 4,
+            "selected": 6
+          },
+          "learned": {
+            "events": 14,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 6,
+            "selected": 6
+          }
+        },
+        "10": {
+          "uniform": {
+            "events": 14,
+            "covered": 10,
+            "boundary": 4,
+            "useful": 10,
+            "selected": 10
+          },
+          "rules": {
+            "events": 14,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 6,
+            "selected": 10
+          },
+          "learned": {
+            "events": 14,
+            "covered": 10,
+            "boundary": 10,
+            "useful": 10,
+            "selected": 10
+          }
+        },
+        "14": {
+          "uniform": {
+            "events": 14,
+            "covered": 12,
+            "boundary": 2,
+            "useful": 12,
+            "selected": 14
+          },
+          "rules": {
+            "events": 14,
+            "covered": 10,
+            "boundary": 10,
+            "useful": 10,
+            "selected": 14
+          },
+          "learned": {
+            "events": 14,
+            "covered": 10,
+            "boundary": 10,
+            "useful": 10,
+            "selected": 14
+          }
+        }
+      }
+    },
+    {
+      "seed": 203,
+      "duration_seconds": 62,
+      "results": {
+        "6": {
+          "uniform": {
+            "events": 11,
+            "covered": 4,
+            "boundary": 2,
+            "useful": 4,
+            "selected": 6
+          },
+          "rules": {
+            "events": 11,
+            "covered": 4,
+            "boundary": 4,
+            "useful": 4,
+            "selected": 6
+          },
+          "learned": {
+            "events": 11,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 6,
+            "selected": 6
+          }
+        },
+        "10": {
+          "uniform": {
+            "events": 11,
+            "covered": 7,
+            "boundary": 5,
+            "useful": 9,
+            "selected": 10
+          },
+          "rules": {
+            "events": 11,
+            "covered": 7,
+            "boundary": 7,
+            "useful": 7,
+            "selected": 10
+          },
+          "learned": {
+            "events": 11,
+            "covered": 7,
+            "boundary": 7,
+            "useful": 7,
+            "selected": 10
+          }
+        },
+        "14": {
+          "uniform": {
+            "events": 11,
+            "covered": 8,
+            "boundary": 5,
+            "useful": 12,
+            "selected": 14
+          },
+          "rules": {
+            "events": 11,
+            "covered": 9,
+            "boundary": 9,
+            "useful": 10,
+            "selected": 14
+          },
+          "learned": {
+            "events": 11,
+            "covered": 11,
+            "boundary": 11,
+            "useful": 11,
+            "selected": 14
+          }
+        }
+      }
+    },
+    {
+      "seed": 204,
+      "duration_seconds": 63,
+      "results": {
+        "6": {
+          "uniform": {
+            "events": 9,
+            "covered": 6,
+            "boundary": 2,
+            "useful": 6,
+            "selected": 6
+          },
+          "rules": {
+            "events": 9,
+            "covered": 3,
+            "boundary": 3,
+            "useful": 3,
+            "selected": 6
+          },
+          "learned": {
+            "events": 9,
+            "covered": 4,
+            "boundary": 4,
+            "useful": 4,
+            "selected": 6
+          }
+        },
+        "10": {
+          "uniform": {
+            "events": 9,
+            "covered": 7,
+            "boundary": 4,
+            "useful": 9,
+            "selected": 10
+          },
+          "rules": {
+            "events": 9,
+            "covered": 4,
+            "boundary": 4,
+            "useful": 4,
+            "selected": 10
+          },
+          "learned": {
+            "events": 9,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 6,
+            "selected": 10
+          }
+        },
+        "14": {
+          "uniform": {
+            "events": 9,
+            "covered": 9,
+            "boundary": 3,
+            "useful": 12,
+            "selected": 14
+          },
+          "rules": {
+            "events": 9,
+            "covered": 7,
+            "boundary": 7,
+            "useful": 8,
+            "selected": 14
+          },
+          "learned": {
+            "events": 9,
+            "covered": 8,
+            "boundary": 8,
+            "useful": 8,
+            "selected": 14
+          }
+        }
+      }
+    },
+    {
+      "seed": 205,
+      "duration_seconds": 74,
+      "results": {
+        "6": {
+          "uniform": {
+            "events": 11,
+            "covered": 5,
+            "boundary": 1,
+            "useful": 5,
+            "selected": 6
+          },
+          "rules": {
+            "events": 11,
+            "covered": 2,
+            "boundary": 2,
+            "useful": 2,
+            "selected": 6
+          },
+          "learned": {
+            "events": 11,
+            "covered": 5,
+            "boundary": 5,
+            "useful": 5,
+            "selected": 6
+          }
+        },
+        "10": {
+          "uniform": {
+            "events": 11,
+            "covered": 9,
+            "boundary": 5,
+            "useful": 9,
+            "selected": 10
+          },
+          "rules": {
+            "events": 11,
+            "covered": 3,
+            "boundary": 2,
+            "useful": 3,
+            "selected": 10
+          },
+          "learned": {
+            "events": 11,
+            "covered": 8,
+            "boundary": 8,
+            "useful": 8,
+            "selected": 10
+          }
+        },
+        "14": {
+          "uniform": {
+            "events": 11,
+            "covered": 9,
+            "boundary": 3,
+            "useful": 10,
+            "selected": 14
+          },
+          "rules": {
+            "events": 11,
+            "covered": 5,
+            "boundary": 5,
+            "useful": 6,
+            "selected": 14
+          },
+          "learned": {
+            "events": 11,
+            "covered": 10,
+            "boundary": 10,
+            "useful": 10,
+            "selected": 14
+          }
+        }
+      }
+    },
+    {
+      "seed": 206,
+      "duration_seconds": 63,
+      "results": {
+        "6": {
+          "uniform": {
+            "events": 9,
+            "covered": 5,
+            "boundary": 1,
+            "useful": 5,
+            "selected": 6
+          },
+          "rules": {
+            "events": 9,
+            "covered": 2,
+            "boundary": 2,
+            "useful": 2,
+            "selected": 6
+          },
+          "learned": {
+            "events": 9,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 6,
+            "selected": 6
+          }
+        },
+        "10": {
+          "uniform": {
+            "events": 9,
+            "covered": 8,
+            "boundary": 4,
+            "useful": 9,
+            "selected": 10
+          },
+          "rules": {
+            "events": 9,
+            "covered": 4,
+            "boundary": 4,
+            "useful": 5,
+            "selected": 10
+          },
+          "learned": {
+            "events": 9,
+            "covered": 7,
+            "boundary": 7,
+            "useful": 8,
+            "selected": 10
+          }
+        },
+        "14": {
+          "uniform": {
+            "events": 9,
+            "covered": 8,
+            "boundary": 5,
+            "useful": 10,
+            "selected": 14
+          },
+          "rules": {
+            "events": 9,
+            "covered": 7,
+            "boundary": 7,
+            "useful": 8,
+            "selected": 14
+          },
+          "learned": {
+            "events": 9,
+            "covered": 7,
+            "boundary": 7,
+            "useful": 8,
+            "selected": 14
+          }
+        }
+      }
+    },
+    {
+      "seed": 207,
+      "duration_seconds": 80,
+      "results": {
+        "6": {
+          "uniform": {
+            "events": 10,
+            "covered": 5,
+            "boundary": 3,
+            "useful": 5,
+            "selected": 6
+          },
+          "rules": {
+            "events": 10,
+            "covered": 2,
+            "boundary": 2,
+            "useful": 2,
+            "selected": 6
+          },
+          "learned": {
+            "events": 10,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 6,
+            "selected": 6
+          }
+        },
+        "10": {
+          "uniform": {
+            "events": 10,
+            "covered": 7,
+            "boundary": 1,
+            "useful": 7,
+            "selected": 10
+          },
+          "rules": {
+            "events": 10,
+            "covered": 3,
+            "boundary": 3,
+            "useful": 4,
+            "selected": 10
+          },
+          "learned": {
+            "events": 10,
+            "covered": 10,
+            "boundary": 10,
+            "useful": 10,
+            "selected": 10
+          }
+        },
+        "14": {
+          "uniform": {
+            "events": 10,
+            "covered": 9,
+            "boundary": 5,
+            "useful": 13,
+            "selected": 14
+          },
+          "rules": {
+            "events": 10,
+            "covered": 5,
+            "boundary": 5,
+            "useful": 6,
+            "selected": 14
+          },
+          "learned": {
+            "events": 10,
+            "covered": 10,
+            "boundary": 10,
+            "useful": 14,
+            "selected": 14
+          }
+        }
+      }
+    },
+    {
+      "seed": 208,
+      "duration_seconds": 95,
+      "results": {
+        "6": {
+          "uniform": {
+            "events": 14,
+            "covered": 6,
+            "boundary": 4,
+            "useful": 6,
+            "selected": 6
+          },
+          "rules": {
+            "events": 14,
+            "covered": 2,
+            "boundary": 2,
+            "useful": 2,
+            "selected": 6
+          },
+          "learned": {
+            "events": 14,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 6,
+            "selected": 6
+          }
+        },
+        "10": {
+          "uniform": {
+            "events": 14,
+            "covered": 7,
+            "boundary": 3,
+            "useful": 7,
+            "selected": 10
+          },
+          "rules": {
+            "events": 14,
+            "covered": 4,
+            "boundary": 4,
+            "useful": 4,
+            "selected": 10
+          },
+          "learned": {
+            "events": 14,
+            "covered": 8,
+            "boundary": 8,
+            "useful": 9,
+            "selected": 10
+          }
+        },
+        "14": {
+          "uniform": {
+            "events": 14,
+            "covered": 11,
+            "boundary": 2,
+            "useful": 11,
+            "selected": 14
+          },
+          "rules": {
+            "events": 14,
+            "covered": 5,
+            "boundary": 5,
+            "useful": 5,
+            "selected": 14
+          },
+          "learned": {
+            "events": 14,
+            "covered": 11,
+            "boundary": 11,
+            "useful": 12,
+            "selected": 14
+          }
+        }
+      }
+    },
+    {
+      "seed": 209,
+      "duration_seconds": 89,
+      "results": {
+        "6": {
+          "uniform": {
+            "events": 13,
+            "covered": 6,
+            "boundary": 2,
+            "useful": 6,
+            "selected": 6
+          },
+          "rules": {
+            "events": 13,
+            "covered": 3,
+            "boundary": 3,
+            "useful": 3,
+            "selected": 6
+          },
+          "learned": {
+            "events": 13,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 6,
+            "selected": 6
+          }
+        },
+        "10": {
+          "uniform": {
+            "events": 13,
+            "covered": 10,
+            "boundary": 3,
+            "useful": 10,
+            "selected": 10
+          },
+          "rules": {
+            "events": 13,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 6,
+            "selected": 10
+          },
+          "learned": {
+            "events": 13,
+            "covered": 9,
+            "boundary": 9,
+            "useful": 9,
+            "selected": 10
+          }
+        },
+        "14": {
+          "uniform": {
+            "events": 13,
+            "covered": 11,
+            "boundary": 6,
+            "useful": 13,
+            "selected": 14
+          },
+          "rules": {
+            "events": 13,
+            "covered": 10,
+            "boundary": 9,
+            "useful": 10,
+            "selected": 14
+          },
+          "learned": {
+            "events": 13,
+            "covered": 10,
+            "boundary": 10,
+            "useful": 10,
+            "selected": 14
+          }
+        }
+      }
+    },
+    {
+      "seed": 210,
+      "duration_seconds": 104,
+      "results": {
+        "6": {
+          "uniform": {
+            "events": 13,
+            "covered": 6,
+            "boundary": 3,
+            "useful": 6,
+            "selected": 6
+          },
+          "rules": {
+            "events": 13,
+            "covered": 2,
+            "boundary": 2,
+            "useful": 2,
+            "selected": 6
+          },
+          "learned": {
+            "events": 13,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 6,
+            "selected": 6
+          }
+        },
+        "10": {
+          "uniform": {
+            "events": 13,
+            "covered": 7,
+            "boundary": 6,
+            "useful": 7,
+            "selected": 10
+          },
+          "rules": {
+            "events": 13,
+            "covered": 5,
+            "boundary": 4,
+            "useful": 5,
+            "selected": 10
+          },
+          "learned": {
+            "events": 13,
+            "covered": 8,
+            "boundary": 8,
+            "useful": 9,
+            "selected": 10
+          }
+        },
+        "14": {
+          "uniform": {
+            "events": 13,
+            "covered": 10,
+            "boundary": 3,
+            "useful": 10,
+            "selected": 14
+          },
+          "rules": {
+            "events": 13,
+            "covered": 8,
+            "boundary": 7,
+            "useful": 8,
+            "selected": 14
+          },
+          "learned": {
+            "events": 13,
+            "covered": 11,
+            "boundary": 11,
+            "useful": 12,
+            "selected": 14
+          }
+        }
+      }
+    },
+    {
+      "seed": 211,
+      "duration_seconds": 90,
+      "results": {
+        "6": {
+          "uniform": {
+            "events": 12,
+            "covered": 6,
+            "boundary": 3,
+            "useful": 6,
+            "selected": 6
+          },
+          "rules": {
+            "events": 12,
+            "covered": 4,
+            "boundary": 4,
+            "useful": 4,
+            "selected": 6
+          },
+          "learned": {
+            "events": 12,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 6,
+            "selected": 6
+          }
+        },
+        "10": {
+          "uniform": {
+            "events": 12,
+            "covered": 7,
+            "boundary": 2,
+            "useful": 7,
+            "selected": 10
+          },
+          "rules": {
+            "events": 12,
+            "covered": 5,
+            "boundary": 5,
+            "useful": 5,
+            "selected": 10
+          },
+          "learned": {
+            "events": 12,
+            "covered": 9,
+            "boundary": 9,
+            "useful": 9,
+            "selected": 10
+          }
+        },
+        "14": {
+          "uniform": {
+            "events": 12,
+            "covered": 9,
+            "boundary": 1,
+            "useful": 10,
+            "selected": 14
+          },
+          "rules": {
+            "events": 12,
+            "covered": 7,
+            "boundary": 7,
+            "useful": 7,
+            "selected": 14
+          },
+          "learned": {
+            "events": 12,
+            "covered": 12,
+            "boundary": 12,
+            "useful": 13,
+            "selected": 14
+          }
+        }
+      }
+    }
+  ],
+  "aggregate": {
+    "6": {
+      "uniform": {
+        "events": 138,
+        "covered": 65,
+        "boundary": 26,
+        "useful": 65,
+        "selected": 72,
+        "event_recall": 0.471,
+        "boundary_recall": 0.1884,
+        "useful_frame_precision": 0.9028
+      },
+      "rules": {
+        "events": 138,
+        "covered": 32,
+        "boundary": 32,
+        "useful": 32,
+        "selected": 72,
+        "event_recall": 0.2319,
+        "boundary_recall": 0.2319,
+        "useful_frame_precision": 0.4444
+      },
+      "learned": {
+        "events": 138,
+        "covered": 68,
+        "boundary": 68,
+        "useful": 68,
+        "selected": 72,
+        "event_recall": 0.4928,
+        "boundary_recall": 0.4928,
+        "useful_frame_precision": 0.9444
+      }
+    },
+    "10": {
+      "uniform": {
+        "events": 138,
+        "covered": 93,
+        "boundary": 40,
+        "useful": 98,
+        "selected": 120,
+        "event_recall": 0.6739,
+        "boundary_recall": 0.2899,
+        "useful_frame_precision": 0.8167
+      },
+      "rules": {
+        "events": 138,
+        "covered": 55,
+        "boundary": 51,
+        "useful": 57,
+        "selected": 120,
+        "event_recall": 0.3986,
+        "boundary_recall": 0.3696,
+        "useful_frame_precision": 0.475
+      },
+      "learned": {
+        "events": 138,
+        "covered": 96,
+        "boundary": 96,
+        "useful": 101,
+        "selected": 120,
+        "event_recall": 0.6957,
+        "boundary_recall": 0.6957,
+        "useful_frame_precision": 0.8417
+      }
+    },
+    "14": {
+      "uniform": {
+        "events": 138,
+        "covered": 117,
+        "boundary": 47,
+        "useful": 136,
+        "selected": 168,
+        "event_recall": 0.8478,
+        "boundary_recall": 0.3406,
+        "useful_frame_precision": 0.8095
+      },
+      "rules": {
+        "events": 138,
+        "covered": 86,
+        "boundary": 83,
+        "useful": 92,
+        "selected": 168,
+        "event_recall": 0.6232,
+        "boundary_recall": 0.6014,
+        "useful_frame_precision": 0.5476
+      },
+      "learned": {
+        "events": 138,
+        "covered": 119,
+        "boundary": 119,
+        "useful": 129,
+        "selected": 168,
+        "event_recall": 0.8623,
+        "boundary_recall": 0.8623,
+        "useful_frame_precision": 0.7679
+      }
+    }
+  },
+  "repository_lecture": {
+    "6": {
+      "uniform": {
+        "events": 12,
+        "covered": 6,
+        "boundary": 1,
+        "useful": 6,
+        "selected": 6
+      },
+      "rules": {
+        "events": 12,
+        "covered": 6,
+        "boundary": 6,
+        "useful": 6,
+        "selected": 6
+      },
+      "learned": {
+        "events": 12,
+        "covered": 6,
+        "boundary": 6,
+        "useful": 6,
+        "selected": 6
+      }
+    },
+    "12": {
+      "uniform": {
+        "events": 12,
+        "covered": 11,
+        "boundary": 3,
+        "useful": 12,
+        "selected": 12
+      },
+      "rules": {
+        "events": 12,
+        "covered": 12,
+        "boundary": 12,
+        "useful": 12,
+        "selected": 12
+      },
+      "learned": {
+        "events": 12,
+        "covered": 12,
+        "boundary": 12,
+        "useful": 12,
+        "selected": 12
+      }
+    }
+  },
+  "repository_lecture_with_pilots": {
+    "6": {
+      "uniform": {
+        "events": 12,
+        "covered": 6,
+        "boundary": 1,
+        "useful": 6,
+        "selected": 6
+      },
+      "rules": {
+        "events": 12,
+        "covered": 6,
+        "boundary": 5,
+        "useful": 6,
+        "selected": 6
+      },
+      "learned": {
+        "events": 12,
+        "covered": 6,
+        "boundary": 6,
+        "useful": 6,
+        "selected": 6
+      }
+    },
+    "12": {
+      "uniform": {
+        "events": 12,
+        "covered": 11,
+        "boundary": 3,
+        "useful": 12,
+        "selected": 12
+      },
+      "rules": {
+        "events": 12,
+        "covered": 12,
+        "boundary": 12,
+        "useful": 12,
+        "selected": 12
+      },
+      "learned": {
+        "events": 12,
+        "covered": 12,
+        "boundary": 12,
+        "useful": 12,
+        "selected": 12
+      }
+    }
+  },
+  "held_out_with_pilots": [
+    {
+      "seed": 200,
+      "results": {
+        "10": {
+          "uniform": {
+            "events": 11,
+            "covered": 8,
+            "boundary": 1,
+            "useful": 8,
+            "selected": 10
+          },
+          "rules": {
+            "events": 11,
+            "covered": 3,
+            "boundary": 3,
+            "useful": 3,
+            "selected": 10
+          },
+          "learned": {
+            "events": 11,
+            "covered": 7,
+            "boundary": 7,
+            "useful": 8,
+            "selected": 10
+          }
+        }
+      }
+    },
+    {
+      "seed": 205,
+      "results": {
+        "10": {
+          "uniform": {
+            "events": 11,
+            "covered": 9,
+            "boundary": 5,
+            "useful": 9,
+            "selected": 10
+          },
+          "rules": {
+            "events": 11,
+            "covered": 2,
+            "boundary": 2,
+            "useful": 2,
+            "selected": 10
+          },
+          "learned": {
+            "events": 11,
+            "covered": 6,
+            "boundary": 6,
+            "useful": 6,
+            "selected": 10
+          }
+        }
+      }
+    },
+    {
+      "seed": 210,
+      "results": {
+        "10": {
+          "uniform": {
+            "events": 13,
+            "covered": 7,
+            "boundary": 6,
+            "useful": 7,
+            "selected": 10
+          },
+          "rules": {
+            "events": 13,
+            "covered": 4,
+            "boundary": 2,
+            "useful": 4,
+            "selected": 10
+          },
+          "learned": {
+            "events": 13,
+            "covered": 7,
+            "boundary": 7,
+            "useful": 8,
+            "selected": 10
+          }
+        }
+      }
+    }
+  ],
+  "limitations": "Synthetic held-out slides are an independent controlled experiment, not a real-world classroom dataset. The repository sample is a single fixed slide lecture. OCR/CLIP/VideoMAE disabled for equal portable comparison; optional pilots are separately reported."
+}

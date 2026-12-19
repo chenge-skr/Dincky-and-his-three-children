@@ -417,11 +417,13 @@ def _split_source_sentences(text: str) -> list[str]:
 
 
 def _pick_blank_term(sentence: str, concept_name: str, keywords: list[str]) -> str | None:
-    if len(concept_name) >= 2 and concept_name in sentence:
+    # A video-derived title can be the entire OCR sentence. Keep surrounding
+    # text in every cloze question so it can actually be answered from context.
+    if 2 <= len(concept_name) <= 12 and concept_name in sentence and len(sentence) - len(concept_name) >= 4:
         return concept_name
     for keyword in sorted(keywords, key=len, reverse=True):
         value = str(keyword or "").strip()
-        if 2 <= len(value) <= 12 and value in sentence:
+        if 2 <= len(value) <= 12 and value in sentence and len(sentence) - len(value) >= 4 and re.fullmatch(r"[\w]+", value):
             return value
     return None
 
@@ -455,7 +457,7 @@ def generate_rule_questions(
                 runs = sorted(re.findall(r"[\u4e00-\u9fff]{2,}", sentence), key=len, reverse=True)
                 if runs:
                     target = runs[0][:8]
-            if target is None:
+            if target is None or len(sentence) - len(target) < 4:
                 continue
             candidates.append((sentence, row, target))
     if not candidates:
@@ -608,7 +610,12 @@ def _run_conflict_debate(
 def _stage_prompt(concept_name: str, evidence: list[dict]) -> str:
     lines = []
     for item in evidence[:14]:
+        locator = item.get("locator") or {}
         label = f"第{item.get('page')}页" if item.get("page") else "文档/网页"
+        if locator.get("kind") in {"video_frame", "video_cue"}:
+            label = f"视频 {locator.get('t_start', 0) / 1000:.2f} 秒"
+            if locator.get("derived"):
+                label += "（算法解析；保留验证条件与估算误差）"
         lines.append(f"[{item.get('evidence_id')}] {label}：{str(item.get('text') or '')[:420]}")
     return f"知识点：{concept_name}\n证据：\n" + "\n".join(lines)
 

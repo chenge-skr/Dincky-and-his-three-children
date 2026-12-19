@@ -64,7 +64,8 @@ def video_timeline(course_id: int, resource_id: int, db: Session = Depends(get_d
         return {"status": state.get("status", "unindexed"), "segments": [], "frames": []}
     return {"status": state.get("status"), "metrics": index["metrics"], "segments": [
         {key: segment[key] for key in ("id", "start", "end", "frame_ids", "links", "gates", "text")} for segment in index["segments"]],
-        "frames": [{key: frame[key] for key in ("id", "t", "score", "lines")} for frame in index["frames"]],
+        "frames": [{**{key: frame[key] for key in ("id", "t", "score", "lines")},
+                    "rule_score": frame.get("rule_score"), "gain_probability": frame.get("gain_probability"), "structured": frame.get("structured", [])} for frame in index["frames"]],
         "knowledge_anchors": [{key: anchor[key] for key in ("id", "segment_ids", "terms")} for anchor in index.get("knowledge_anchors", [])]}
 
 

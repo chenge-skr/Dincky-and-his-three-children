@@ -1,0 +1,191 @@
+{
+  "duration_seconds": 17.04,
+  "metrics": {
+    "coarse_frames": 20,
+    "selected_frames": 12,
+    "sampling_step_ms": 1000,
+    "budget": 12,
+    "gain_mode": "learned_mlp",
+    "semantic_pilot_frames": 0,
+    "dynamic_clips": 0,
+    "segments": 4,
+    "knowledge_anchors": 3,
+    "ocr_regions": 52,
+    "cues": 0,
+    "visual_structure_version": 1,
+    "formula_regions": 9,
+    "chart_regions": 4,
+    "diagram_regions": 2,
+    "geometry_engine": "opencv",
+    "structured_pilot_frames": 4,
+    "derivation_links": 1,
+    "visual_mode": "layout_ocr",
+    "dynamic_mode": "change_features",
+    "audio_mode": "no_audio",
+    "ocr_engine": "rapidocr_v3",
+    "elapsed_ms": 10538,
+    "curriculum_status": "ready",
+    "curriculum_stages": 4,
+    "curriculum_questions": 5
+  },
+  "qa": [
+    {
+      "kind": "formula",
+      "answer": "公式识别：2x + 3 = 7。实数域求解：x 的解为 2。 [1]",
+      "citations": [
+        4
+      ]
+    },
+    {
+      "kind": "bar_chart",
+      "answer": "按图表刻度估算，B最高，数值约为 29.983（误差约 ±0.33）。 [1]",
+      "citations": [
+        30
+      ]
+    },
+    {
+      "kind": "line_chart",
+      "answer": "按图表刻度估算，D最高，数值约为 34.797（误差约 ±0.33）。 [1]",
+      "citations": [
+        49
+      ]
+    },
+    {
+      "kind": "diagram",
+      "answer": "检测到连接路径：Start — Step — End。部分连线方向待确认。 [1]",
+      "citations": [
+        63
+      ]
+    },
+    {
+      "kind": "formula",
+      "answer": "公式识别：x = 2。实数域求解：x 的解为 2。与上一画面公式 2x + 3 = 7 对比，两式的实数解集一致。 [5] [1]",
+      "citations": [
+        17,
+        14
+      ]
+    },
+    {
+      "kind": "bar_chart_no_bbox",
+      "answer": "按图表刻度估算，B最高，数值约为 29.983（误差约 ±0.33）。 [1]"
+    }
+  ],
+  "concepts": [
+    "x = 2",
+    "柱状图数值比较：A、B、C",
+    "折线图趋势分析：A、B、C、D",
+    "示意图连接关系：End、Step、Start"
+  ],
+  "questions": 5,
+  "structured_questions": [
+    "根据视频中的公式 2x + 3 = 7，求 x 的实数解。",
+    "根据视频中的公式 (12)/(20)，计算其数值。",
+    "观察引用视频中的柱状图，哪一项的数值最高？",
+    "观察引用视频中的折线图，哪一项的数值最高？",
+    "根据画面中已识别的连线，不考虑方向，连接 End 与 Start 的两段路径经过哪个中间节点？"
+  ],
+  "cards": 21,
+  "derived_evidence": 20,
+  "independent_answer_recorded": true,
+  "repository_lecture": {
+    "metrics": {
+      "coarse_frames": 210,
+      "selected_frames": 12,
+      "sampling_step_ms": 1000,
+      "budget": 12,
+      "gain_mode": "learned_mlp",
+      "semantic_pilot_frames": 0,
+      "dynamic_clips": 0,
+      "segments": 12,
+      "knowledge_anchors": 2,
+      "ocr_regions": 76,
+      "cues": 0,
+      "visual_structure_version": 1,
+      "formula_regions": 5,
+      "chart_regions": 0,
+      "diagram_regions": 0,
+      "geometry_engine": "opencv",
+      "structured_pilot_frames": 4,
+      "derivation_links": 0,
+      "visual_mode": "layout_ocr",
+      "dynamic_mode": "change_features",
+      "audio_mode": "no_audio",
+      "ocr_engine": "rapidocr_v3",
+      "elapsed_ms": 23969
+    },
+    "formulas": [
+      {
+        "t_ms": 66000,
+        "data": {
+          "source": "P(B|A) = P(A∩B) / P(A)",
+          "normalized": "P_B_given_A=P_A_and_B/P_A",
+          "latex": "P_{B given A} = \\frac{P_{A and B}}{P_{A}}",
+          "symbols": [
+            "P_A",
+            "P_A_and_B",
+            "P_B_given_A"
+          ],
+          "status": "probability_identity",
+          "condition": "按条件概率定义、相关条件事件概率大于零且原式各分母非零（P(A)>0）",
+          "recognition": "ocr_symbolic"
+        }
+      },
+      {
+        "t_ms": 82000,
+        "data": {
+          "source": "0.6×0.2=0.12",
+          "normalized": "0.6*0.2=0.12",
+          "latex": "\\frac{3}{5} \\cdot \\frac{1}{5} = \\frac{3}{25}",
+          "symbols": [],
+          "status": "numeric_true",
+          "recognition": "ocr_symbolic"
+        }
+      },
+      {
+        "t_ms": 82000,
+        "data": {
+          "source": "0.4×0.2=0.08",
+          "normalized": "0.4*0.2=0.08",
+          "latex": "\\frac{2}{5} \\cdot \\frac{1}{5} = \\frac{2}{25}",
+          "symbols": [],
+          "status": "numeric_true",
+          "recognition": "ocr_symbolic"
+        }
+      },
+      {
+        "t_ms": 101000,
+        "data": {
+          "source": "P(B) = 0.12 + 0.08 = 0.20",
+          "normalized": "P_B=0.12+0.08=0.20",
+          "latex": "P_{B} = \\frac{2}{25} + \\frac{3}{25} = \\frac{1}{5}",
+          "symbols": [
+            "P_B"
+          ],
+          "status": "partially_verified",
+          "numeric_checks": [
+            {
+              "left": "0.12+0.08",
+              "right": "0.20",
+              "equal": true
+            }
+          ],
+          "recognition": "ocr_symbolic"
+        }
+      },
+      {
+        "t_ms": 170000,
+        "data": {
+          "source": "0.12 / 0.20",
+          "normalized": "0.12/0.20",
+          "latex": "\\frac{3 \\frac{1}{\\frac{1}{5}}}{25}",
+          "symbols": [],
+          "status": "computed",
+          "result": "3/5",
+          "result_latex": "\\frac{3}{5}",
+          "recognition": "ocr_symbolic"
+        }
+      }
+    ],
+    "warnings": []
+  }
+}

@@ -43,8 +43,15 @@ def material_manifest(db, job_id: int) -> list[dict]:
 
 def material_pending(db, course_id: int, stage_id: int | None = None) -> bool:
     job = latest_job(db, course_id)
-    if not job or job.status not in {"waiting", "running"} or not material_manifest(db, job.id):
+    if not job or job.status not in {"waiting", "running"}:
         return False
+    batch = bool(material_manifest(db, job.id))
+    if not batch:
+        plan = db.query(BuildEvent).filter_by(job_id=job.id, phase="video_stage_plan").order_by(BuildEvent.id.desc()).first()
+        if not plan:
+            return False
+        if stage_id is not None and stage_id not in (plan.payload or {}).get("stage_ids", []):
+            return False
     if stage_id is None:
         return True
     ready = db.query(BuildEvent).filter_by(job_id=job.id, phase="material_stage_ready").all()
@@ -107,7 +114,7 @@ def _run_material_build(course_id: int, job_id: int) -> None:
                 db.commit()
 
             progress("material_queue", f"开始处理 {len(entries)} 份资料")
-            # Complete text structure first, then queue video indexing separately.
+            # Complete text structure first, then compile each video within this job.
             ordered = sorted(entries, key=lambda item: Path(item["filename"]).suffix.lower() in uploads.VIDEO_EXTS)
             for entry in ordered:
                 if entry["path"] in done:
@@ -122,7 +129,12 @@ def _run_material_build(course_id: int, job_id: int) -> None:
                         try:
                             shutil.copyfile(path, temporary)
                             resource, _ = video_jobs.register(db, course_id, filename, temporary, entry["digest"])
-                            video_jobs.enqueue(db, resource)
+                            resource_id = resource.id
+                            db.commit()
+                            index = video_jobs.process_for_build(resource_id, course_id, job_id)
+                            db.expire_all()
+                            if index["metrics"].get("curriculum_status") == "insufficient_evidence" and not db.query(Stage).filter_by(course_id=course_id).first():
+                                raise ValueError("视频缺少可用于编课的字幕或画面文字，可补充模型或资料后重试")
                         finally:
                             temporary.unlink(missing_ok=True)
                     else:

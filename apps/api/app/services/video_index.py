@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import ocr, video_models
+from . import knowledge_gain, ocr, video_models
 
 VERSION = 1
 KNOWLEDGE = re.compile(r"定义|公式|定理|推导|因此|所以|注意|例题|证明|条件|关键|definition|theorem|formula|example|therefore", re.I)
@@ -109,21 +109,14 @@ def _frame_change(a: np.ndarray, b: np.ndarray) -> tuple[float, float]:
     return float(diff.mean()), float(np.quantile(patches, 0.98))
 
 
-def scan_video(path: Path, duration_ms: int, max_candidates: int = 3600) -> tuple[list[dict], list[np.ndarray], int]:
-    # Fixed-interval, low-resolution decode is a cheap global survey; expensive
-    # OCR, high-resolution decoding and learned features are budgeted later.
-    width, height = 256, 144
-    step = max(1000, math.ceil(duration_ms / max_candidates))
-    result = _run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-i", str(path), "-an", "-sn", "-vf", f"fps=1000/{step},scale={width}:{height}:flags=area", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], max(120, math.ceil(duration_ms / 1000)))
-    size = width * height * 3
-    frames = np.frombuffer(result.stdout, dtype=np.uint8).reshape(-1, height, width, 3)
+def describe_frames(frames, step: int, duration_ms: int):
     if not len(frames):
         raise ValueError("没有可解码的候选帧")
     candidates = []
     features = []
     previous = frames[0].astype(np.float32)
     stable = previous
-    for index, raw in enumerate(frames[:max_candidates + 1]):
+    for index, raw in enumerate(frames):
         frame = raw.astype(np.float32)
         change, local = _frame_change(frame, previous)
         cumulative, cumulative_local = _frame_change(frame, stable)
@@ -135,19 +128,52 @@ def scan_video(path: Path, duration_ms: int, max_candidates: int = 3600) -> tupl
         if global_change > 0.04 or local_change > 0.13:
             stable = frame
         previous = frame
+    return candidates, features
+
+
+def scan_video(path: Path, duration_ms: int, max_candidates: int = 3600) -> tuple[list[dict], list[np.ndarray], int]:
+    # Fixed-interval, low-resolution decode is a cheap global survey; expensive
+    # OCR, high-resolution decoding and learned features are budgeted later.
+    width, height = 256, 144
+    step = max(1000, math.ceil(duration_ms / max_candidates))
+    result = _run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "2", "-i", str(path), "-an", "-sn", "-vf", f"fps=1000/{step},scale={width}:{height}:flags=area", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"], max(120, math.ceil(duration_ms / 1000)))
+    size = width * height * 3
+    frames = np.frombuffer(result.stdout, dtype=np.uint8).reshape(-1, height, width, 3)[:max_candidates + 1]
+    candidates, features = describe_frames(frames, step, duration_ms)
+    enrich_pilots(frames, candidates)
+    return candidates, features, step
+
+
+def enrich_pilots(frames, candidates):
     # A bounded OCR pilot measures actual text changes (including formulas),
     # independently of pixel motion. Keep the expensive full OCR for selection.
     if ocr.selected_engine():
         pilot = set(np.linspace(0, len(candidates) - 1, min(8, len(candidates))).round().astype(int))
         pilot.update(sorted(range(len(candidates)), key=lambda i: -candidates[i]["local"])[:8])
+        from . import visual_understanding
         previous_tokens = set()
+        previous_structure = set()
         for i in sorted(pilot):
-            text = " ".join(row["text"] for row in _recognize(Image.fromarray(frames[i])))
+            image = Image.fromarray(frames[i])
+            lines = _recognize(image)
+            text = " ".join(row["text"] for row in lines)
             tokens = terms(text)
             candidates[i]["ocr_novelty"] = len(tokens - previous_tokens) / max(1, len(tokens))
             candidates[i]["ocr_knowledge"] = min(1.0, len(KNOWLEDGE.findall(text)) / 2)
             if tokens:
                 previous_tokens = tokens
+            # Only the bounded pilot runs structure analysis; a new formula or
+            # calibrated chart can raise the score despite small pixel motion.
+            if os.environ.get("VIDEO_STRUCTURE_PILOT", "1") != "0":
+                try:
+                    structured, _ = visual_understanding.analyze_frame(image, lines, workers=1, specialists=False)
+                    signature = visual_understanding.signature(lines, structured)
+                    if signature:
+                        candidates[i]["structured_gain"] = len(signature - previous_structure) / len(signature)
+                        previous_structure = signature
+                except Exception:
+                    # A failed optional pilot must not invalidate the scan.
+                    pass
     if video_models.configured_path("VIDEO_CLIP_MODEL"):
         # STAP-style feature differences on a bounded semantic pilot. Every
         # other candidate still has cheap pixel/patch features and audio signals.
@@ -167,7 +193,6 @@ def scan_video(path: Path, duration_ms: int, max_candidates: int = 3600) -> tupl
         except Exception:
             # Full-resolution encoder retries independently and records errors.
             pass
-    return candidates, features, step
 
 
 def score_candidates(candidates: list[dict], cues: list[dict], step: int) -> None:
@@ -192,31 +217,34 @@ def score_candidates(candidates: list[dict], cues: list[dict], step: int) -> Non
         # Disagreement prompts more inspection rather than inventing missing
         # observations. A quiet/static segment still receives coverage anchors.
         uncertainty = abs(local - novelty) if tokens else local * 0.5
-        candidate.update(audio=novelty, knowledge=knowledge, uncertainty=uncertainty,
+        candidate.update(audio=novelty, knowledge=knowledge, uncertainty=uncertainty, audio_present=bool(tokens),
                          score=round(0.25 * visual + 0.30 * local + 0.20 * novelty + 0.15 * knowledge + 0.10 * uncertainty, 5))
         if tokens:
             previous = tokens
 
 
-def choose_frames(candidates: list[dict], features: list[np.ndarray], budget: int, duration_ms: int) -> list[int]:
+def choose_frames(candidates: list[dict], features: list[np.ndarray], budget: int, duration_ms: int, *, learned: bool = False) -> list[int]:
     budget = max(1, min(len(candidates), budget))
     # A coverage floor prevents short highlights from exhausting the budget.
     coverage = min(budget, max(1, min(math.ceil(duration_ms / 60_000), budget // 2 or 1)))
     # Stable slide-state boundaries have high instantaneous novelty. Preserve
     # each when affordable instead of spending the budget repeatedly on one
     # long-lasting slide or its transition.
+    score_key = "learned_score" if learned else "score"
     boundaries = [0]
     for index, candidate in enumerate(candidates[1:], 1):
         if candidate.get("instant_local", candidate["local"]) >= 0.6 and candidate["t"] - candidates[boundaries[-1]]["t"] >= 1000:
             boundaries.append(index)
+    if learned and len(boundaries) > budget:
+        boundaries = [i for i in boundaries if i == 0 or candidates[i][score_key] >= 0.6]
     selected = set(boundaries) if len(boundaries) <= budget else set()
     for part in np.array_split(np.arange(len(candidates)), coverage):
         if len(part) and not selected.intersection(int(index) for index in part) and len(selected) < budget:
-            selected.add(int(max(part, key=lambda index: candidates[int(index)]["score"])))
+            selected.add(int(max(part, key=lambda index: candidates[int(index)][score_key])))
     if len(selected) < budget:
         selected.add(0)
     timestamps = np.asarray([item["t"] for item in candidates], dtype=np.float32)
-    scores = np.asarray([item["score"] for item in candidates], dtype=np.float32)
+    scores = np.asarray([item[score_key] for item in candidates], dtype=np.float32)
     matrix = np.asarray(features, dtype=np.float32)
     nearest = np.full(len(candidates), np.inf, dtype=np.float32)
     redundancy = np.zeros(len(candidates), dtype=np.float32)
@@ -236,6 +264,21 @@ def choose_frames(candidates: list[dict], features: list[np.ndarray], budget: in
         selected.add(index)
         update(index)
     return sorted(selected)
+
+
+def apply_learned_scores(candidates, features) -> bool:
+    predictions = knowledge_gain.predict(candidates, features)
+    if predictions is None:
+        return False
+    for row, prediction in zip(candidates, predictions):
+        row["gain_probability"] = float(prediction)
+        # Keep a small contribution from explicit OCR/CLIP and speech signals
+        # when model training and deployment have different modality availability.
+        base = 0.85 * prediction + 0.15 * row["score"]
+        # The trained checkpoint retains its input schema. Structure is a
+        # separately observable, bounded supplemental signal.
+        row["learned_score"] = float(base + 0.15 * row.get("structured_gain", 0) * (1 - base))
+    return True
 
 
 def extract_frame(path: Path, target_ms: int, output: Path | None = None) -> tuple[Image.Image, int]:
@@ -314,7 +357,8 @@ def build_anchors(frames: list[dict], cues: list[dict], duration: int, candidate
     for index, (start, end) in enumerate(zip(boundaries, boundaries[1:])):
         matching = [row for row in frames if start <= row["t"] < end]
         phrases = [row["text"] for row in cues if row["end"] > start and row["start"] < end]
-        visual_text = [line["text"] for row in matching for line in row["lines"]]
+        from .visual_understanding import frame_rows
+        visual_text = [line["text"] for row in matching for line in frame_rows(row)]
         text = " ".join(phrases + visual_text)
         movement = max((row["local"] for row in matching), default=0.0)
         visual = _mean_vectors([row.get("visual_embedding") or [] for row in matching])
@@ -396,6 +440,38 @@ def knowledge_anchors(segments: list[dict]) -> list[dict]:
     return anchors
 
 
+def sustained_activity(candidates, index):
+    return candidates[index].get("instant_local", 0) >= 0.15 and any(
+        candidates[neighbor].get("instant_local", 0) >= 0.12
+        for neighbor in (index - 1, index + 1) if 0 <= neighbor < len(candidates)
+    )
+
+
+def plan_sampling(candidates, features, budget, duration, step, *, learned=False):
+    # Reserve dense refinement for sustained visual activity. A one-frame
+    # slide transition requires its stable state, not duplicate adjacent frames.
+    dynamic_candidates = [index for index in range(len(candidates)) if sustained_activity(candidates, index)]
+    reserve = min(budget // 5, 10, len(dynamic_candidates)) if budget >= 10 else 0
+    selected = choose_frames(candidates, features, budget - reserve, duration, learned=learned)
+    targets = {candidates[index]["t"]: candidates[index] for index in selected}
+    score_key = "learned_score" if learned else "score"
+    for index in sorted(selected, key=lambda i: -candidates[i][score_key]):
+        if len(targets) >= budget:
+            break
+        if not sustained_activity(candidates, index):
+            continue
+        t = candidates[index]["t"]
+        for offset in (-step // 2, step // 2):
+            point = min(duration - 1, max(0, t + offset))
+            if point not in targets and len(targets) < budget:
+                targets[point] = candidates[index]
+    for index in choose_frames(candidates, features, budget, duration, learned=learned):
+        if len(targets) >= budget:
+            break
+        targets.setdefault(candidates[index]["t"], candidates[index])
+    return targets
+
+
 def build_index(path: Path, directory: Path, progress=lambda phase, details: None) -> dict:
     started = time.perf_counter()
     info = probe(path)
@@ -411,31 +487,12 @@ def build_index(path: Path, directory: Path, progress=lambda phase, details: Non
     score_candidates(candidates, cues, step)
     budget = min(240, int(os.environ.get("VIDEO_FRAME_BUDGET", "100")), max(8, math.ceil(duration / 20_000) + 12))
     budget = max(1, min(budget, len(candidates)))
-    # Reserve dense refinement for sustained visual activity. A one-frame
-    # slide transition requires its stable state, not duplicate adjacent frames.
-    def sustained(index):
-        return candidates[index].get("instant_local", 0) >= 0.15 and any(
-            candidates[neighbor].get("instant_local", 0) >= 0.12
-            for neighbor in (index - 1, index + 1) if 0 <= neighbor < len(candidates)
-        )
-    dynamic_candidates = [index for index in range(len(candidates)) if sustained(index)]
-    reserve = min(budget // 5, 10, len(dynamic_candidates)) if budget >= 10 else 0
-    selected = choose_frames(candidates, features, budget - reserve, duration)
-    targets = {candidates[index]["t"]: candidates[index] for index in selected}
-    for index in sorted(selected, key=lambda i: -candidates[i]["score"]):
-        if len(targets) >= budget:
-            break
-        if not sustained(index):
-            continue
-        t = candidates[index]["t"]
-        for offset in (-step // 2, step // 2):
-            point = min(duration - 1, max(0, t + offset))
-            if point not in targets and len(targets) < budget:
-                targets[point] = candidates[index]
-    for index in choose_frames(candidates, features, budget, duration):
-        if len(targets) >= budget:
-            break
-        targets.setdefault(candidates[index]["t"], candidates[index])
+    learned = False
+    try:
+        learned = apply_learned_scores(candidates, features)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        warnings.append(f"知识增益预测降级为规则评分：{exc}")
+    targets = plan_sampling(candidates, features, budget, duration, step, learned=learned)
     progress("adaptive_frames", {"candidates": len(candidates), "selected": len(targets), "audio_mode": audio_mode})
     frames = []
     images = []
@@ -451,9 +508,9 @@ def build_index(path: Path, directory: Path, progress=lambda phase, details: Non
             image = opened.convert("RGB")
         lines = _recognize(image)
         signal_index = min(range(len(candidates)), key=lambda i: abs(candidates[i]["t"] - target))
-        motion = max((candidates[i].get("instant_local", 0) for i in range(max(0, signal_index - 1), min(len(candidates), signal_index + 2)) if sustained(i)), default=0.0)
+        motion = max((candidates[i].get("instant_local", 0) for i in range(max(0, signal_index - 1), min(len(candidates), signal_index + 2)) if sustained_activity(candidates, i)), default=0.0)
         frames.append({"id": ident, "requested_t": target, "t": actual, "file": name,
-                       "lines": lines, "score": signal["score"], "local": signal["local"],
+                       "lines": lines, "score": signal.get("learned_score", signal["score"]) if learned else signal["score"], "rule_score": signal["score"], "gain_probability": signal.get("gain_probability"), "local": signal["local"],
                        "motion": motion, "width": image.width, "height": image.height, "visual_embedding": [], "dynamic_embedding": []})
         images.append(image)
     if not frames:
@@ -461,6 +518,24 @@ def build_index(path: Path, directory: Path, progress=lambda phase, details: Non
     visual_mode = "layout_ocr"
     dynamic_mode = "change_features"
     progress("multimodal_encoding", {"frames": len(frames), "cues": len(cues)})
+    from . import visual_understanding
+    progress("structured_vision", {"frames": len(frames)})
+    geometry_engine = "unavailable"
+    specialist_stats = {}
+    formula_frames = min(len(frames), max(0, int(os.environ.get('VIDEO_FORMULA_FRAME_BUDGET', '48'))))
+    chosen_formula = set(np.linspace(0, len(frames)-1, formula_frames).round().astype(int)) if formula_frames else set()
+    chart_budget = max(0, int(os.environ.get('VIDEO_CHART_REGION_BUDGET', '6')))
+    for i, (row, image) in enumerate(zip(frames, images)):
+        try:
+            row["structured"], geometry_engine = visual_understanding.analyze_frame(image, row["lines"], formula_limit=4 if i in chosen_formula else 0,
+                chart_limit=1 if specialist_stats.get('chart_attempts', 0) < chart_budget else 0, specialist_stats=specialist_stats)
+        except Exception as exc:
+            row["structured"] = []
+            warnings.append(f"画面结构解析失败（{row['t']}ms）：{type(exc).__name__}")
+    if geometry_engine == "unavailable":
+        warnings.append("未安装 OpenCV，图表和示意图几何解析不可用")
+    structured_counts = Counter(item["kind"] for row in frames for item in row.get("structured", []))
+    derivation_links = visual_understanding.connect_derivations(frames)
     try:
         # Exact thumbnail duplicates share a CLIP computation. All frames still
         # have their own real timestamps, full-resolution OCR, and evidence IDs.
@@ -524,7 +599,11 @@ def build_index(path: Path, directory: Path, progress=lambda phase, details: Non
     return {"version": VERSION, "duration_ms": duration, "frames": frames, "cues": cues, "segments": segments, "knowledge_anchors": anchors,
             "course_anchor": {"terms": [token for token, _ in keywords.most_common(80)], "visual": _mean_vectors([row["visual_anchor"] for row in segments])},
             "metrics": {"coarse_frames": len(candidates), "selected_frames": len(frames), "sampling_step_ms": step,
-                        "budget": budget, "semantic_pilot_frames": sum("semantic" in row for row in candidates), "dynamic_clips": sum(bool(row["dynamic_embedding"]) for row in frames) if dynamic_mode == "videomae" else 0,
+                        "budget": budget, "gain_mode": "learned_mlp" if learned else "rules", "semantic_pilot_frames": sum("semantic" in row for row in candidates), "dynamic_clips": sum(bool(row["dynamic_embedding"]) for row in frames) if dynamic_mode == "videomae" else 0,
                         "segments": len(segments), "knowledge_anchors": len(anchors), "ocr_regions": sum(len(row["lines"]) for row in frames), "cues": len(cues),
+                        "visual_structure_version": 2, "formula_regions": structured_counts["formula"], "chart_regions": structured_counts["bar_chart"] + structured_counts["line_chart"] + structured_counts['chart_table'], "diagram_regions": structured_counts["diagram"], "geometry_engine": geometry_engine,
+                        "specialist_formula_regions": specialist_stats.get('formula_regions', 0), "specialist_chart_regions": specialist_stats.get('chart_regions', 0), "specialist_metrics": specialist_stats,
+                        "structured_pilot_frames": sum(row.get("structured_gain", 0) > 0 for row in candidates),
+                        "derivation_links": derivation_links,
                         "visual_mode": visual_mode, "dynamic_mode": dynamic_mode, "audio_mode": audio_mode, "ocr_engine": ocr.selected_engine() or "unavailable", "elapsed_ms": round((time.perf_counter() - started) * 1000)},
             "warnings": warnings[:30], "degraded": not any(row["lines"] for row in frames) or audio_mode == "unavailable"}

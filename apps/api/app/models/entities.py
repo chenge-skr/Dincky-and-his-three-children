@@ -162,6 +162,8 @@ class Question(Base):
     dimension: Mapped[str] = mapped_column(String(32))
     difficulty_prior: Mapped[float] = mapped_column(Float, default=2.0)
     hints: Mapped[dict] = mapped_column(JSON, default=dict)  # 1 提示 / 2 分步 / 3 完整讲解
+    # 旧库遗留列（NOT NULL）：当前生成链路不再写入内容，保留字段并给默认值以兼容旧库与推导题库数据
+    derivation: Mapped[dict | None] = mapped_column(JSON, default=dict, nullable=True)
     citations: Mapped[list] = mapped_column(JSON, default=list)  # 引用定位器（evidence_id/page/bbox/quote）
     repair_log: Mapped[list] = mapped_column(JSON, default=list)  # 反事实修复与冲突辩论记录
     review_status: Mapped[str] = mapped_column(String(16), default="approved")

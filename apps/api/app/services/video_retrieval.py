@@ -9,11 +9,11 @@ import numpy as np
 from sqlalchemy.orm import Session
 
 from ..models.entities import Concept, Evidence, Resource
-from . import llm, video_index, video_jobs, video_models
+from . import llm, video_index, video_jobs, video_models, visual_understanding
 from .debate import quote_hit
 
-VISUAL_QUESTION = re.compile(r"画面|图[中上里]|圈[中出]|框选|这个式|这一项|这两项|这一步|板书|箭头|屏幕|方框|公式|figure|diagram|this equation", re.I)
-DEICTIC = re.compile(r"这[里个一步两]|此处|这[张幅页]|圈[中出]|框选|this|here", re.I)
+VISUAL_QUESTION = re.compile(r"画面|图[中上里]|圈[中出]|框选|这个式|这一项|这两项|这一步|板书|箭头|屏幕|方框|公式|方程|矩阵|行列式|积分|图表|柱状图|折线图|示意图|figure|diagram|this equation", re.I)
+DEICTIC = re.compile(r"这[里个一步两]|此处|这[张幅页]|图[中上里]|当前画面|圈[中出]|框选|this|here", re.I)
 UNCERTAIN = re.compile(r"^\s*(无法|不能|不确定|证据不足|没有找到|cannot|insufficient)", re.I)
 
 
@@ -42,15 +42,17 @@ def _citation(row: Evidence, resource: Resource) -> dict:
     return {"kind": "frame" if kind == "video_frame" else "cue" if kind == "video_cue" else "document",
             "resource_id": resource.id, "source_title": resource.title, "t_start": row.t_start or 0,
             "t_end": row.t_end if row.t_end is not None else row.t_start or 0, "text": row.text, "evidence_id": row.id,
-            "bbox": row.bbox if kind == "video_frame" else None, "image_url": image_url, "page": row.page}
+            "bbox": row.bbox if kind == "video_frame" else None, "image_url": image_url, "page": row.page,
+            "visual_kind": locator.get("visual_kind"), "structured": locator.get("structured"), "derived": bool(locator.get("derived"))}
 
 
-def _recheck_frame(db: Session, resource: Resource, index: dict, t_ms: int, bbox: list[float] | None) -> list[Evidence]:
+def _recheck_frame(db: Session, resource: Resource, index: dict, t_ms: int, bbox: list[float] | None, question: str = '') -> list[Evidence]:
     directory = video_jobs.directory_for(resource)
     path = video_jobs.local_path(resource)
     if not directory or path is None:
         return []
-    key = hashlib.sha256(f"{t_ms}:{bbox}".encode()).hexdigest()[:16]
+    focus_kind = 'formula' if re.search(r'公式|方程|积分|矩阵|行列式|分式|导数|求和|equation|matrix|integral', question, re.I) else 'chart' if re.search(r'图表|柱状图|折线图|饼图|chart|plot', question, re.I) else None
+    key = hashlib.sha256(f"structured-v2:{t_ms}:{bbox}:{focus_kind}".encode()).hexdigest()[:16]
     filename = f"query-{key}.jpg"
     existing = [row for row in db.query(Evidence).filter_by(resource_id=resource.id).all() if (row.locator or {}).get("query_key") == key]
     if existing:
@@ -72,6 +74,14 @@ def _recheck_frame(db: Session, resource: Resource, index: dict, t_ms: int, bbox
                             (left + x1 * (right - left)) / image.width, (top + y1 * (bottom - top)) / image.height]
     else:
         lines = video_index._recognize(image)
+    # Axes and connections can lie outside a small selection. Analyze the
+    # original full frame and expose only intersecting structured regions.
+    try:
+        full_lines = video_index._recognize(image) if bbox else lines
+        structured, _ = visual_understanding.analyze_frame(image, full_lines, focus=bbox, focus_kind=focus_kind)
+    except Exception:
+        # The original OCR remains useful when an optional visual reader fails.
+        structured = []
     concepts = db.query(Concept).filter_by(course_id=resource.course_id).all()
     rows = []
     for line in lines:
@@ -82,6 +92,17 @@ def _recheck_frame(db: Session, resource: Resource, index: dict, t_ms: int, bbox
                                 "bbox_format": "normalized_xyxy", "t_start": actual, "t_end": min(index["duration_ms"], actual + 1), "ocr_confidence": line.get("confidence")})
         db.add(row)
         rows.append(row)
+    for item in structured:
+        if bbox and not box_intersects(item["bbox"], bbox):
+            continue
+        row = Evidence(course_id=resource.course_id, resource_id=resource.id, concept_code=video_jobs.match_concept(item["text"], concepts),
+                       text=item["text"], norm_text=item["text"], bbox=item["bbox"], t_start=actual, t_end=min(index["duration_ms"], actual + 1),
+                       version_hash=(resource.meta or {}).get("content_hash", "")[:32],
+                       locator={"kind": "video_frame", "generation": directory.name, "frame_file": filename, "query_key": key,
+                                "bbox_format": "normalized_xyxy", "t_start": actual, "t_end": min(index["duration_ms"], actual + 1),
+                                "confidence": item.get("confidence"), "visual_kind": item["kind"], "structured": item["data"], "derived": True})
+        db.add(row)
+        rows.append(row)
     db.flush()
     return rows
 
@@ -89,11 +110,11 @@ def _recheck_frame(db: Session, resource: Resource, index: dict, t_ms: int, bbox
 def _model_answer(question: str, citations: list[dict]):
     # The output references concrete evidence IDs and exact quotations. The
     # caller can expand context on refusal or failed validation.
-    context = "\n".join(f"[{i + 1}] {row['kind']} @{row['t_start'] / 1000:.2f}s {row['text'][:800]}" for i, row in enumerate(citations))
+    context = "\n".join(f"[{i + 1}] {row['kind']} @{row['t_start'] / 1000:.2f}s {'[算法解析，注意验证状态与估算误差] ' if row.get('derived') else ''}{row['text'][:800]}" for i, row in enumerate(citations))
     output = llm.chat_json(
         "你是课堂视频导师。只能使用给定材料。只输出 JSON："
         '{"answer":"...","declined":false,"references":[{"index":1,"quote":"对应材料中的原句"}]}。'
-        "每个主要结论需引用编号；证据不足时 declined=true。引号内容必须能在对应材料中找到。",
+        "每个主要结论需引用编号；证据不足时 declined=true。引号内容必须能在对应材料中找到。结构解析的估算数值、未验证条件和连接方向必须保留其不确定性。",
         f"问题：{question}\n证据：\n{context}", timeout=30,
     )
     if not isinstance(output, dict) or output.get("declined") or not isinstance(output.get("answer"), str) or UNCERTAIN.search(output["answer"]):
@@ -162,6 +183,17 @@ def ask_indexed(
             confidence = locator.get("ocr_confidence", locator.get("confidence"))
             reliability = max(0.3, min(1.0, float(confidence))) if isinstance(confidence, (float, int)) else 1.0
             score = (relevance * 2 + near * (0.8 if deictic else 0.25) + region * 2) * (0.5 + 0.5 * reliability)
+            if locator.get("structured") and visual_understanding.supported(question, locator["structured"], selected=deictic):
+                score += 1.4
+                data = locator['structured']
+                if data.get('recognition') in {'pix2text_mfr','matrix_cell_reconstruction'} and re.search(r'积分|矩阵|行列式|导数|求和|极限|integral|matrix', question, re.I):
+                    score += 1.5 if data.get('status') not in {'recognized_unparsed', 'parsed_unevaluated'} else .5
+                elif data.get('verification') in {'geometry_agreement','ocr_agreement','ocr_layout'}:
+                    score += .45
+                elif data.get('recognition')=='deplot_int8' and data.get('verification') in {'unverified','geometry_disagreement'}:
+                    score -= .55
+                elif data.get('method')=='open_axis_multiseries':
+                    score += .35
             scored.append((score, row.id, row))
         # Greedy marginal evidence gain includes new query terms and new
         # modalities; adjacent duplicate captions cannot fill every slot.
@@ -214,6 +246,9 @@ def ask_indexed(
             return False
         if bbox and not region_hit:
             return False
+        if any((row.locator or {}).get("structured") and visual_understanding.supported(question, row.locator["structured"], selected=deictic)
+               and row.resource_id == resource.id and (deictic or coverage >= 0.2) for row in rows):
+            return True
         if deictic and visual_required and "video_cue" not in kinds:
             # A deictic explanation generally needs both what appears and what
             # was explained. A simple transcription of a selected region is safe.
@@ -234,13 +269,13 @@ def ask_indexed(
         if not nearby:
             nearby = sorted(frames, key=lambda frame: abs(frame["t"] - t_ms))[:2]
         nearby = sorted(nearby, key=lambda frame: abs(frame["t"] - t_ms))[:3]
-        add_ids([line.get("evidence_id") for frame in nearby for line in frame["lines"]])
+        add_ids([line.get("evidence_id") for frame in nearby for line in visual_understanding.frame_rows(frame)])
         rows = record("local_visual")
     if not sufficient(rows) or visual_required and bbox:
         # Actual high-resolution read of the paused point. This is a new
         # observation, rather than a larger prompt containing old thumbnails.
         try:
-            for row in _recheck_frame(db, resource, index, t_ms, bbox):
+            for row in _recheck_frame(db, resource, index, t_ms, bbox, question):
                 pool[row.id] = row
         except Exception as exc:
             trace.append({"stage": "focused_decode", "error": str(exc)[:100]})
@@ -270,7 +305,7 @@ def ask_indexed(
             ids.update(segment["links"][:3])
         related = [segment for segment in segments if segment["id"] in ids]
         frame_ids = {ident for segment in related for ident in segment["frame_ids"]}
-        add_ids([line.get("evidence_id") for frame in frames if frame["id"] in frame_ids for line in frame["lines"]])
+        add_ids([line.get("evidence_id") for frame in frames if frame["id"] in frame_ids for line in visual_understanding.frame_rows(frame)])
         add_ids([cue.get("evidence_id") for cue in cues if any(cue["start"] < segment["end"] and cue["end"] > segment["start"] for segment in related)])
         rows = record("sparse_anchor_graph")
     if not sufficient(rows) and not bbox:
@@ -287,6 +322,32 @@ def ask_indexed(
     if not sufficient(rows):
         db.commit()
         return {"mode": "preset", "declined": True, "answer": "现有视频与课程资料还不足以证实这个问题。可缩小框选区域、补充字幕，或换一个更具体的问法。", "citations": citations, "trace": trace}
+    def structured_response():
+        for i, row in enumerate(citations, 1):
+            data = row.get("structured")
+            if data and visual_understanding.supported(question, data, selected=deictic):
+                answer = visual_understanding.answer(question, data)
+                link = data.get("derivation")
+                if link and link.get("previous_evidence_id") and re.search(r"推导|这一步|上一步|前一步|变化|成立", question):
+                    earlier = db.get(Evidence, link["previous_evidence_id"])
+                    if earlier and earlier.resource_id == resource.id:
+                        prior = next((j for j, citation in enumerate(citations, 1) if citation.get("evidence_id") == earlier.id), None)
+                        if prior is None:
+                            citations.append(_citation(earlier, resource))
+                            prior = len(citations)
+                        if link.get('comparison_kind') == 'row_equivalence':
+                            result = '两个增广矩阵的行最简形一致' if link.get('same_rref') else '识别出的矩阵行最简形不同，需核对行变换及识别结果'
+                        else:
+                            result = "两式的实数解集一致" if link.get("same_real_solutions") else "两式的实数解集不同，需核对变形条件"
+                        answer += f"与上一画面公式 {link['previous_source']} 对比，{result}。 [{prior}]"
+                trace.append({"stage": "structured_reasoning", "visual_kind": row.get("visual_kind"), "sufficient": True})
+                db.commit()
+                return {"mode": "preset", "declined": False, "answer": f"{answer} [{i}]", "citations": citations, "trace": trace}
+        return None
+    if not explain or not llm.enabled():
+        result = structured_response()
+        if result:
+            return result
     if explain and llm.enabled():
         result = _model_answer(question, citations)
         if result:
@@ -310,6 +371,9 @@ def ask_indexed(
             if result:
                 db.commit()
                 return {"mode": "model", "declined": False, "answer": result[0], "citations": result[1], "trace": trace}
+        result = structured_response()
+        if result:
+            return result
         db.commit()
         return {"mode": "model", "declined": True, "answer": "已查到候选材料，但模型未能提供通过引用核验的回答。", "citations": citations, "trace": trace}
     # Offline path exposes the actual source text. It makes no inferred claim

@@ -154,6 +154,25 @@ def _rapidocr_v3_lines(image) -> list[dict]:
             for box, text, score in zip(boxes, texts, scores) if str(text).strip()]
 
 
+def recognize_cell(image) -> dict | None:
+    """Recognize an already geometrically separated cell without text detection."""
+    if selected_engine() != 'rapidocr_v3':
+        rows = ocr_image(image).get('lines') or []
+        return rows[0] if len(rows) == 1 else None
+    import numpy as np
+    from rapidocr import RapidOCR
+
+    global _RAPID_V3_ENGINE
+    with _OCR_LOCK:
+        if _RAPID_V3_ENGINE is None:
+            _RAPID_V3_ENGINE = RapidOCR(params={"EngineConfig.onnxruntime.intra_op_num_threads": 2, "EngineConfig.onnxruntime.inter_op_num_threads": 2})
+        result = _RAPID_V3_ENGINE(np.asarray(_pil_image(image))[:, :, ::-1].copy(), use_det=False, use_cls=False, use_rec=True)
+    texts, scores = getattr(result, 'txts', None), getattr(result, 'scores', None)
+    if texts and scores and len(texts) == 1:
+        return {'text': str(texts[0]).strip(), 'confidence': float(scores[0])}
+    return None
+
+
 def _pytesseract_lines(image) -> list[dict]:
     import pytesseract
     from pytesseract import Output

@@ -10,8 +10,9 @@ function mmss(ms: number) {
 
 const TRACE_LABEL: Record<string, string> = {
   local_audio: "附近口述", local_visual: "课件画面", focused_decode: "暂停点精细回查",
-  sparse_anchor_graph: "跨时间知识关联", course_evidence: "其他课程资料", model_requested_expansion: "补充证据",
+  sparse_anchor_graph: "跨时间知识关联", course_evidence: "其他课程资料", model_requested_expansion: "补充证据", structured_reasoning: "结构化视觉推理",
 };
+const VISUAL_LABEL: Record<string, string> = { formula: "公式解析", bar_chart: "柱状图解析", line_chart: "折线图解析", chart_table: "专用图表转表", diagram: "示意图解析" };
 
 export default function VideoPlayer({
   courseId,
@@ -333,7 +334,7 @@ export default function VideoPlayer({
                   }}
                   className="rounded-md bg-slate-100 px-2 py-1 text-[10px] text-slate-600"
                 >
-                  [{i + 1}] {c.kind === "document" ? (c.source_title ?? "资料") : `${c.kind === "frame" ? "画面" : "字幕"} ${mmss(c.t_start)}`}
+                  [{i + 1}] {c.kind === "document" ? (c.source_title ?? "资料") : `${c.visual_kind ? VISUAL_LABEL[c.visual_kind] ?? "画面解析" : c.kind === "frame" ? "画面" : "字幕"} ${mmss(c.t_start)}`}
                 </button>
               ))}
             </div>
@@ -341,6 +342,7 @@ export default function VideoPlayer({
           {preview && <div className="mt-3 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">
             {preview.image_url && <div className="relative mb-2"><img src={preview.image_url} alt="视频原始证据" className="block w-full" />
               {preview.bbox?.length === 4 && <div className="absolute border-2 border-amber-400" style={{ left: `${preview.bbox[0] * 100}%`, top: `${preview.bbox[1] * 100}%`, width: `${(preview.bbox[2] - preview.bbox[0]) * 100}%`, height: `${(preview.bbox[3] - preview.bbox[1]) * 100}%` }} />}</div>}
+            {preview.derived && <p className="mb-1 font-medium text-slate-700">{VISUAL_LABEL[preview.visual_kind ?? ""] ?? "算法解析"}</p>}
             {preview.text}
           </div>}
           {answer.trace?.length ? <details className="mt-2 text-[11px] text-slate-500"><summary>证据获取过程</summary>

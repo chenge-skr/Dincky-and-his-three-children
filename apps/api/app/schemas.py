@@ -251,6 +251,9 @@ class Citation(BaseModel):
     bbox: list[float] | None = None
     image_url: str | None = None
     page: int | None = None
+    visual_kind: str | None = None
+    structured: dict | None = None
+    derived: bool = False
 
 
 class AskVideoOut(BaseModel):

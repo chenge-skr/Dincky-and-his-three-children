@@ -22,3 +22,7 @@ os.environ.setdefault("BOCHA_API_KEY", "")
 os.environ.setdefault("SERPER_API_KEY", "")
 os.environ.setdefault("KEYLESS_SEARCH", "0")
 os.environ.setdefault("OFFLINE_MODE", "1")
+# Standard regression tests exercise lightweight deterministic paths. The
+# specialist evaluation script opts into local neural model weights explicitly.
+for key in ("VIDEO_FORMULA_MODEL", "VIDEO_FORMULA_DETECTOR", "VIDEO_CHART_MODEL"):
+    os.environ.setdefault(key, "")

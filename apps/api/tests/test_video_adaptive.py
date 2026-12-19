@@ -10,7 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.core.db import Base
-from app.models.entities import Concept, Course, Evidence, Resource, SubtitleCue
+from app.models.entities import Card, Concept, Course, Evidence, Resource, SubtitleCue
 from app.services import video_index, video_jobs, video_retrieval
 from app.services.video_models import unit
 
@@ -41,6 +41,69 @@ def test_anchor_graph_has_bounded_links_and_time_sensitive_state():
     anchors = video_index.knowledge_anchors(segments)
     assert sorted(i for anchor in anchors for i in anchor["segment_ids"]) == list(range(12))
     assert all(len(anchor["segment_ids"]) <= 8 for anchor in anchors)
+
+
+def test_learned_checkpoint_and_rule_switch(monkeypatch):
+    from app.services import knowledge_gain
+
+    candidates = [{"t": i * 1000, "visual": 0.1, "local": 0.2} for i in range(5)]
+    layouts = [np.linspace(0, i / 5, 16, dtype=np.float32) for i in range(5)]
+    video_index.score_candidates(candidates, [], 1000)
+    monkeypatch.setenv("VIDEO_GAIN_MODE", "learned")
+    values = knowledge_gain.predict(candidates, layouts)
+    assert values is not None and values.shape == (5,) and np.all((values >= 0) & (values <= 1))
+    assert video_index.apply_learned_scores(candidates, layouts)
+    assert len(video_index.choose_frames(candidates, layouts, 3, 5000, learned=True)) == 3
+    monkeypatch.setenv("VIDEO_GAIN_MODE", "rules")
+    assert knowledge_gain.predict(candidates, layouts) is None
+
+
+def test_video_curriculum_omits_repeated_header_and_runs_agent_team(monkeypatch):
+    from app.models.entities import AgentTask
+    from app.services import llm, video_curriculum
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    # Execute the actual Agent DAG with deterministic model responses, without a paid network call.
+    monkeypatch.setattr(llm, "enabled", lambda: True)
+    monkeypatch.setattr(llm, "chat_json", lambda *args, **kwargs: {})
+    with sessions() as db:
+        course = Course(subject="概率论", goal_type="系统学习", pack_id="custom", learning_mode="assist")
+        db.add(course)
+        db.flush()
+        resource = Resource(course_id=course.id, kind="video", title="概率课堂", url="", license="user-upload")
+        db.add(resource)
+        db.flush()
+        frames, segments = [], []
+        for i, topic in enumerate(("条件概率表示事件发生的条件概率。", "全概率公式将互斥路径的概率相加。", "贝叶斯公式利用已知条件反推概率。")):
+            lines = []
+            for j, text in enumerate(("概率论课程第三讲", topic)):
+                box = [0.1, 0.1 + j * 0.2, 0.9, 0.25 + j * 0.2]
+                row = Evidence(course_id=course.id, resource_id=resource.id, text=text, t_start=i * 5000, t_end=i * 5000 + 1, bbox=box, locator={"kind": "video_frame"})
+                db.add(row)
+                db.flush()
+                lines.append({"text": text, "bbox": box, "evidence_id": row.id})
+            frames.append({"id": i, "lines": lines})
+            segments.append({"id": i, "start": i * 5000, "end": (i + 1) * 5000, "frame_ids": [i]})
+        db.commit()
+        result = video_curriculum.compile_index(db, resource, {"frames": frames, "segments": segments, "cues": [], "knowledge_anchors": []})
+        assert result["status"] == "ready" and result["stages"] == 3
+        assert all("概率论课程第三讲" not in row["text"] for row in result["sections"])
+        tasks = db.query(AgentTask).filter_by(course_id=course.id).all()
+        source = next(task for task in tasks if task.agent_type == "SourceAnalyst")
+        packs = [task for task in tasks if task.agent_type == "EvidenceCurator"]
+        assert len(packs) == 3 and all(source.task_key in task.dependencies for task in packs)
+        assert any(task.agent_type == "AssessmentDesigner" for task in tasks)
+
+
+def test_video_sentence_title_does_not_blank_whole_question():
+    from app.services import generation
+
+    sentence = "这一次我们把条件概率画成树状图来了解不同路径。"
+    questions = generation.generate_rule_questions(sentence, [{"evidence_id": 1, "text": sentence}],
+                                                   other_concepts=["联合概率", "全概率公式"], keywords=[sentence, "条件概率"])
+    assert questions and questions[0]["stem"].endswith("这一次我们把____画成树状图来了解不同路径。")
 
 
 def _video(root: Path) -> Path:
@@ -161,3 +224,57 @@ def test_upload_api_to_indexed_video_question(tmp_path, monkeypatch):
         assert image.status_code == 200 and image.headers["content-type"] == "image/jpeg"
         timeline = client.get(f"/courses/{cid}/videos/{rid}/timeline")
         assert timeline.status_code == 200 and timeline.json()["segments"]
+
+
+def test_video_only_material_build_completes_course_and_preserves_on_reindex(tmp_path, monkeypatch):
+    import time
+    from fastapi.testclient import TestClient
+    from app.core.db import SessionLocal
+    from app.main import app
+    from app.services import uploads
+
+    for key in ("VIDEO_CLIP_MODEL", "VIDEO_VIDEOMAE_MODEL", "VIDEO_ASR_MODEL"):
+        monkeypatch.setenv(key, "")
+    monkeypatch.setenv("OFFLINE_MODE", "1")
+    monkeypatch.setenv("OCR_ENGINE", "none")
+    monkeypatch.setenv("VIDEO_FRAME_BUDGET", "7")
+    monkeypatch.setattr(video_jobs, "UPLOADS", tmp_path / "uploads")
+    monkeypatch.setattr(uploads, "UPLOAD_DIR", tmp_path / "uploads")
+
+    def recognize(image):
+        text = ["贝叶斯公式", "全概率公式", "条件概率"] [int(np.argmax(np.asarray(image).mean(axis=(0, 1))))]
+        return [{"text": text, "bbox": [0.1, 0.2, 0.7, 0.35], "confidence": 0.99}]
+
+    monkeypatch.setattr(video_index, "_recognize", recognize)
+    path = _video(tmp_path)
+    with TestClient(app) as client:
+        cid = client.post("/courses", json={"subject": "视频概率课", "await_materials": True}).json()["id"]
+        with path.open("rb") as handle:
+            response = client.post(f"/courses/{cid}/resources/compile", files={"files": ("lecture.mp4", handle, "video/mp4")})
+        assert response.status_code == 202, response.text
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            state = client.get(f"/courses/{cid}/build").json()
+            if state.get("job_status") in ("done", "failed"):
+                break
+            time.sleep(0.1)
+        assert state["ready"] and state["first_stage_ready"], state
+        videos = client.get(f"/courses/{cid}/videos").json()["videos"]
+        assert videos[0]["index_metrics"]["curriculum_status"] == "ready"
+        assert videos[0]["index_metrics"]["curriculum_stages"] >= 2
+        assert videos[0]["index_metrics"]["curriculum_questions"] > 0
+        current = client.get(f"/courses/{cid}/current").json()
+        assert current["card"] and not current["finished"]
+        with SessionLocal() as db:
+            cards = db.query(Card).filter_by(course_id=cid).all()
+            clips = [card for card in cards if card.type == "video"]
+            assert clips and all(card.payload["start_ms"] < card.payload["end_ms"] for card in clips)
+            assert any(card.type == "question" for card in cards)
+            before = len(cards)
+        rid = videos[0]["resource_id"]
+        assert client.post(f"/courses/{cid}/videos/{rid}/index").status_code == 200
+        deadline = time.monotonic() + 20
+        while video_jobs.is_active(cid) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        with SessionLocal() as db:
+            assert db.query(Card).filter_by(course_id=cid).count() == before

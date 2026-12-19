@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..core.config import DATA_DIR
 from ..core.db import SessionLocal
-from ..models.entities import Concept, Evidence, Resource, SubtitleCue
+from ..models.entities import BuildEvent, BuildJob, Concept, Evidence, Resource, SubtitleCue, utcnow
 from . import video_index
 
 UPLOADS = DATA_DIR / "uploads"
@@ -156,14 +156,26 @@ def persist_evidence(db: Session, resource: Resource, index: dict, generation: s
             db.add(SubtitleCue(resource_id=resource.id, t_start=key[0], t_end=key[1], text=key[2]))
             old_cues.add(key)
         cue["evidence_id"] = add("video_cue", *key, source=index["metrics"]["audio_mode"], confidence=cue.get("confidence"))
+    frames_by_id = {frame["id"]: frame for frame in index["frames"]}
     for frame in index["frames"]:
         for line in frame["lines"]:
             line["evidence_id"] = add("video_frame", frame["t"], min(index["duration_ms"], frame["t"] + 1), line["text"], line["bbox"],
                                       frame_file=frame["file"], frame_id=frame["id"], bbox_format="normalized_xyxy", ocr_confidence=line.get("confidence"))
+        for item in frame.get("structured", []):
+            link = item["data"].get("derivation")
+            if link:
+                prior = frames_by_id[link["previous_frame_id"]]["structured"][link["previous_region_index"]]
+                link["previous_evidence_id"] = prior.get("evidence_id")
+            bbox = item["bbox"]
+            related_ocr = [line["evidence_id"] for line in frame["lines"] if min(line["bbox"][2], bbox[2]) > max(line["bbox"][0], bbox[0]) and min(line["bbox"][3], bbox[3]) > max(line["bbox"][1], bbox[1])]
+            related_cues = [cue["evidence_id"] for cue in index["cues"] if cue["start"] <= frame["t"] + 3000 and cue["end"] >= frame["t"] - 3000]
+            item["evidence_id"] = add("video_frame", frame["t"], min(index["duration_ms"], frame["t"] + 1), item["text"], item["bbox"],
+                                      frame_file=frame["file"], frame_id=frame["id"], bbox_format="normalized_xyxy", confidence=item.get("confidence"),
+                                      visual_kind=item["kind"], structured=item["data"], derived=True, related_ocr_evidence_ids=related_ocr[:20], related_cue_evidence_ids=related_cues[:10])
     db.flush()
 
 
-def process_resource(resource_id: int, session_factory=SessionLocal) -> dict:
+def process_resource(resource_id: int, session_factory=SessionLocal, *, build_job_id: int | None = None) -> dict:
     """Compute outside a DB transaction, then atomically publish a generation."""
     with session_factory() as db:
         resource = db.get(Resource, resource_id)
@@ -181,6 +193,11 @@ def process_resource(resource_id: int, session_factory=SessionLocal) -> dict:
             if not resource:
                 raise RuntimeError("视频已移除")
             _set_state(resource, status="processing", phase=phase, progress=details)
+            if build_job_id is not None:
+                job = db.get(BuildJob, build_job_id)
+                if job:
+                    job.phase = f"video_{phase}"
+                    db.add(BuildEvent(job_id=job.id, agent="VideoIndexer", phase=job.phase, message={"scan_audio": "扫描画面与音频", "adaptive_frames": "选择知识关键帧", "multimodal_encoding": "提取多模态特征", "structured_vision": "解析公式、图表及示意图", "alignment": "构建视频知识图"}.get(phase, phase), payload=details))
             db.commit()
 
     try:
@@ -194,6 +211,21 @@ def process_resource(resource_id: int, session_factory=SessionLocal) -> dict:
             temporary.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
             temporary.replace(directory / "index.json")
             resource.duration_ms = index["duration_ms"]
+            _set_state(resource, status="processing", phase="video_curriculum", generation=generation,
+                       metrics=index["metrics"], warnings=index["warnings"], error=None)
+            db.commit()
+            from .video_curriculum import compile_index
+
+            curriculum = compile_index(db, resource, index, build_job_id)
+            resource = db.get(Resource, resource_id)
+            index["metrics"]["curriculum_status"] = curriculum["status"]
+            index["metrics"]["curriculum_stages"] = curriculum["stages"]
+            index["metrics"]["curriculum_questions"] = curriculum["questions"]
+            if curriculum["status"] == "insufficient_evidence":
+                index["warnings"].append(curriculum["message"])
+                index["degraded"] = True
+            temporary.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            temporary.replace(directory / "index.json")
             _set_state(resource, status="partial" if index["degraded"] else "ready", phase="published", generation=generation,
                        metrics=index["metrics"], warnings=index["warnings"], error=None)
             db.commit()
@@ -203,6 +235,11 @@ def process_resource(resource_id: int, session_factory=SessionLocal) -> dict:
             resource = db.get(Resource, resource_id)
             if resource:
                 _set_state(resource, status="failed", phase="error", error=f"{type(exc).__name__}: {exc}"[:800])
+                if build_job_id is None and (resource.meta or {}).get("video_curriculum", {}).get("status") == "building":
+                    job = db.query(BuildJob).filter_by(course_id=resource.course_id, status="running").order_by(BuildJob.id.desc()).first()
+                    if job:
+                        job.status, job.phase, job.finished_at = "failed", "video_failed", utcnow()
+                        db.add(BuildEvent(job_id=job.id, agent="VideoCurriculum", phase="error", message=str(exc)[:300], payload={}))
                 db.commit()
         raise
 
@@ -213,6 +250,25 @@ def _run(resource_id: int) -> None:
     except Exception:
         # Details are already recorded on the resource.
         pass
+    finally:
+        with _LOCK:
+            _ACTIVE.pop(resource_id, None)
+
+
+def process_for_build(resource_id: int, course_id: int, job_id: int) -> dict:
+    """The material queue already runs in the background; wait for actual compilation."""
+    with _LOCK:
+        if resource_id in _ACTIVE:
+            raise RuntimeError("该视频正在其他任务中分析，请稍后重试")
+        _ACTIVE[resource_id] = course_id
+    try:
+        with SessionLocal() as db:
+            resource = db.get(Resource, resource_id)
+            if resource and (resource.meta or {}).get("video_curriculum", {}).get("status") == "ready":
+                index = load_index(resource)
+                if index:
+                    return index
+        return process_resource(resource_id, build_job_id=job_id)
     finally:
         with _LOCK:
             _ACTIVE.pop(resource_id, None)

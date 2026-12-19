@@ -9,6 +9,7 @@ import {
   dueReminder,
   greeting,
   onCorrect,
+  onWrong,
   onPoke,
   praise,
   respondToHeart,
@@ -48,7 +49,7 @@ function loadPos(): Pos {
 
 type Tab = "home" | "cards" | "heart" | "focus";
 
-export default function Pet() {
+export default function Pet({ inLesson = false, answerFeedback }: { inLesson?: boolean; answerFeedback?: { correct: boolean | null } | null }) {
   const { t, lang, voice, gender } = usePrefs();
   const location = useLocation();
   const match = location.pathname.match(/^\/courses\/(\d+)/);
@@ -104,6 +105,15 @@ export default function Pet() {
     bubbleTimer.current = window.setTimeout(() => setBubbleOn(false), 6000);
   };
 
+  const togglePanel = () => {
+    if (!open) say(onPoke(gender, lang), "happy");
+    setOpen(!open);
+  };
+
+  useEffect(() => () => {
+    if (bubbleTimer.current) window.clearTimeout(bubbleTimer.current);
+  }, []);
+
   // 首次进入（每天一次）问候
   useEffect(() => {
     const todayKey = new Date().toISOString().slice(0, 10);
@@ -127,6 +137,7 @@ export default function Pet() {
 
   // 真实数据驱动：目标完成 > 到期复习 >  학습 중 > 空闲
   useEffect(() => {
+    if (inLesson && answerFeedback?.correct != null) return;
     if (goalReached) {
       say(praise(gender, lang), "celebrate");
     } else if (dueCount > 0) {
@@ -134,12 +145,19 @@ export default function Pet() {
     } else if (usedMinutes > 40) {
       say(restHint(gender, lang), "sleepy");
     } else if (cardsDone > 0) {
-      say(onCorrect(gender, lang), "happy");
+      say(lang === "en" ? "Keep going, one card at a time!" : "已经学完一些卡片啦，继续保持～", "happy");
     } else if (cid != null) {
       setMood("idle");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [goalReached, dueCount, usedMinutes > 40, cardsDone, cid]);
+  }, [goalReached, dueCount, usedMinutes > 40, cardsDone, cid, inLesson, answerFeedback]);
+
+  // A real answer result is available in the lesson, so never infer correctness from card progress.
+  useEffect(() => {
+    if (answerFeedback?.correct == null) return;
+    say(answerFeedback.correct ? onCorrect(gender, lang) : onWrong(gender, lang), answerFeedback.correct ? "happy" : "encourage");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answerFeedback]);
 
   // 拖拽
   const onPointerDown = (e: React.PointerEvent) => {
@@ -165,9 +183,7 @@ export default function Pet() {
       /* ignore */
     }
     if (d && !d.moved) {
-      setMood("happy");
-      say(onPoke(gender, lang), "happy");
-      setOpen((v) => !v);
+      togglePanel();
     }
   };
 
@@ -207,7 +223,20 @@ export default function Pet() {
 
   return (
     <>
-      <div
+      {inLesson ? (
+        <div className="flex min-w-0 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-2">
+          <button type="button" onClick={togglePanel} aria-expanded={open} aria-label={t("墨团书灵")} className="mochi-hit shrink-0 rounded-full">
+            <MochiSprite mood={mood} size={48} />
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-slate-800">{t("墨团书灵")}</p>
+            <p className="mt-0.5 text-xs leading-5 text-slate-600" role="status">{bubbleOn ? bubble : t("一直陪着你学习")}</p>
+          </div>
+          <button type="button" onClick={togglePanel} aria-expanded={open} className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50">
+            {t(open ? "收起" : "书灵助手")}
+          </button>
+        </div>
+      ) : <div
         className="fixed z-40 select-none touch-none"
         style={{ right: pos.x, bottom: pos.y }}
       >
@@ -228,12 +257,12 @@ export default function Pet() {
         >
           <MochiSprite mood={mood} size={92} />
         </div>
-      </div>
+      </div>}
 
       {open && (
         <div
-          className="fixed z-50 w-[300px] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl"
-          style={{ right: pos.x, bottom: Math.min(pos.y + 108, Math.max(16, window.innerHeight - 300)) }}
+          className={inLesson ? "mt-2 w-full rounded-2xl border border-slate-200 bg-white p-4" : "fixed z-50 w-[300px] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl"}
+          style={inLesson ? undefined : { right: pos.x, bottom: Math.min(pos.y + 108, Math.max(16, window.innerHeight - 300)) }}
           role="dialog"
           aria-label={t("书灵助手")}
         >
@@ -284,7 +313,7 @@ export default function Pet() {
                 <span className={dueCount > 0 ? "text-amber-700" : ""}>{dueCount} {t("题")}</span>
               </div>
               <div className="flex justify-between">
-                <span>{t("已掌握维度")}</span>
+                <span>{t("已测维度")}</span>
                 <span>{testedDims.length} {t("维")}</span>
               </div>
               <p className="rounded-lg bg-slate-50 p-2 leading-5 text-slate-500">{bubble}</p>

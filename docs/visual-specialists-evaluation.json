@@ -1,0 +1,1479 @@
+{
+  "models": [
+    {
+      "name": "Pix2Text-MFD",
+      "source": "https://huggingface.co/breezedeus/pix2text-mfd",
+      "revision": "fc3797af79391c32ed0d56f8b5f437b5a49271be"
+    },
+    {
+      "name": "Pix2Text-MFR",
+      "source": "https://huggingface.co/breezedeus/pix2text-mfr",
+      "revision": "bea257edb2653f2ae413b084f2ac0e8299d08df0"
+    },
+    {
+      "name": "DePlot INT8 ONNX",
+      "source": "https://huggingface.co/Xenova/deplot",
+      "revision": "62fa7a7f6c75212d05e47bfa9ada053024bfbd7f"
+    }
+  ],
+  "sources": {
+    "matrix": "https://www.math.ucdavis.edu/~linear/videos/elementary_row_operations_example.mp4",
+    "integral": "https://www.math.stonybrook.edu/Videos/MAT131Online/video-540p.php?f=Lecture-28",
+    "chart": "https://github.com/vis-nlp/ChartQA"
+  },
+  "methodology": "Four distinct matrix ROIs and five integral ROIs manually annotated from real courses, same exact crops for baseline OCR/geometry and pretrained MFR. The ROIs informed refinements; this is not an independent held-out benchmark. Two test charts in filename order plus the public DePlot example. Strict normalized label and 5% numeric tolerance (transpose allowed); CSV label/number errors on 5090 do not change strict scores. Full video runs use visual-only ablation (ASR, CLIP, VideoMAE disabled).",
+  "matrix_comparison": [
+    {
+      "time": 55,
+      "bbox": [
+        363,
+        165,
+        490,
+        243
+      ],
+      "expected": [
+        [
+          "3",
+          "1",
+          "7"
+        ],
+        [
+          "1",
+          "2",
+          "4"
+        ]
+      ],
+      "baseline_ocr": [
+        "31",
+        "7",
+        "12",
+        "4"
+      ],
+      "baseline_matrix": false,
+      "model_latex": "[ \\begin{matrix} 3 1 } \\\\ 1 2 \\vert \\begin{matrix} 7 \\\\ 4 \\end{matrix} ]",
+      "model_entries": null,
+      "model_exact": false,
+      "confidence": 0.8969229682345666,
+      "detector_max_iou": 0,
+      "baseline_seconds": 1.671,
+      "model_seconds": 1.062,
+      "hybrid_entries": [
+        [
+          "3",
+          "1",
+          "7"
+        ],
+        [
+          "1",
+          "2",
+          "4"
+        ]
+      ],
+      "hybrid_exact": true,
+      "hybrid_conflicts": [],
+      "hybrid_rref": [
+        [
+          "1",
+          "0",
+          "2"
+        ],
+        [
+          "0",
+          "1",
+          "1"
+        ]
+      ],
+      "hybrid_seconds": 1.686,
+      "geometry_detected": true
+    },
+    {
+      "time": 235,
+      "bbox": [
+        378,
+        92,
+        490,
+        156
+      ],
+      "expected": [
+        [
+          "1",
+          "2",
+          "4"
+        ],
+        [
+          "3",
+          "1",
+          "7"
+        ]
+      ],
+      "baseline_ocr": [
+        "4",
+        "3",
+        "a"
+      ],
+      "baseline_matrix": false,
+      "model_latex": "\\left[ \\begin{matrix} { 1 2 } & { 4 } \\\\ { 3 1 } & { 3 } \\\\ \\end{matrix} \\right]",
+      "model_entries": [
+        [
+          "2",
+          "4"
+        ],
+        [
+          "3",
+          "3"
+        ]
+      ],
+      "model_exact": false,
+      "confidence": 0.9838695633921661,
+      "detector_max_iou": 0.0,
+      "baseline_seconds": 0.439,
+      "model_seconds": 1.144,
+      "hybrid_entries": [
+        [
+          "1",
+          "2",
+          "4"
+        ],
+        [
+          "3",
+          "1",
+          "7"
+        ]
+      ],
+      "hybrid_exact": true,
+      "hybrid_conflicts": [
+        {
+          "row": 1,
+          "column": 2,
+          "selected": "7",
+          "candidates": {
+            "2": 0.856,
+            "7": 0.592
+          }
+        }
+      ],
+      "hybrid_rref": [
+        [
+          "1",
+          "0",
+          "2"
+        ],
+        [
+          "0",
+          "1",
+          "1"
+        ]
+      ],
+      "hybrid_seconds": 0.387,
+      "geometry_detected": true
+    },
+    {
+      "time": 235,
+      "bbox": [
+        363,
+        235,
+        510,
+        310
+      ],
+      "expected": [
+        [
+          "-3",
+          "-6",
+          "-12"
+        ],
+        [
+          "3",
+          "1",
+          "7"
+        ]
+      ],
+      "baseline_ocr": [
+        "-3-6",
+        "-12",
+        "3",
+        "7"
+      ],
+      "baseline_matrix": false,
+      "model_latex": "\\left[ \\begin{matrix} { - 3 - 6 } \\\\ 3 1 1 7 \\end{matrix} \\right]",
+      "model_entries": [
+        [
+          "-9"
+        ],
+        [
+          "21"
+        ]
+      ],
+      "model_exact": false,
+      "confidence": 0.9482404836299865,
+      "detector_max_iou": 0.875368835567523,
+      "baseline_seconds": 0.531,
+      "model_seconds": 0.507,
+      "hybrid_entries": [
+        [
+          "-3",
+          "-6",
+          "-12"
+        ],
+        [
+          "3",
+          "1",
+          "7"
+        ]
+      ],
+      "hybrid_exact": true,
+      "hybrid_conflicts": [
+        {
+          "row": 1,
+          "column": 1,
+          "selected": "1",
+          "candidates": {
+            "1": 0.932,
+            "I": 0.531
+          }
+        }
+      ],
+      "hybrid_rref": [
+        [
+          "1",
+          "0",
+          "2"
+        ],
+        [
+          "0",
+          "1",
+          "1"
+        ]
+      ],
+      "hybrid_seconds": 0.377,
+      "geometry_detected": true
+    },
+    {
+      "time": 460,
+      "bbox": [
+        321,
+        286,
+        497,
+        353
+      ],
+      "expected": [
+        [
+          "0",
+          "-5",
+          "-5"
+        ],
+        [
+          "3",
+          "1",
+          "7"
+        ]
+      ],
+      "baseline_ocr": [
+        "0",
+        "-5",
+        "-57",
+        "3",
+        "7"
+      ],
+      "baseline_matrix": false,
+      "model_latex": "\\left[ \\begin{array} { c c | c } { { 0 } } & { { - 5 } } & { { - 5 } } \\\\ { { 3 } } & { { 1 } } & { { 7 } } \\\\ \\end{array} \\right]",
+      "model_entries": [
+        [
+          "0",
+          "-5",
+          "-5"
+        ],
+        [
+          "3",
+          "1",
+          "7"
+        ]
+      ],
+      "model_exact": true,
+      "confidence": 0.990947961410825,
+      "detector_max_iou": 0.5411454528003851,
+      "baseline_seconds": 1.045,
+      "model_seconds": 0.946,
+      "hybrid_entries": [
+        [
+          "0",
+          "-5",
+          "-5"
+        ],
+        [
+          "3",
+          "1",
+          "7"
+        ]
+      ],
+      "hybrid_exact": true,
+      "hybrid_conflicts": [],
+      "hybrid_rref": [
+        [
+          "1",
+          "0",
+          "2"
+        ],
+        [
+          "0",
+          "1",
+          "1"
+        ]
+      ],
+      "hybrid_seconds": 0.347,
+      "geometry_detected": true
+    }
+  ],
+  "integral_comparison": [
+    {
+      "time": 350,
+      "bbox": [
+        1092,
+        150,
+        1234,
+        314
+      ],
+      "expected_latex": "\\int_{-2}^{1}2\\,dx",
+      "expected_result": "6",
+      "baseline_ocr": [
+        "2 dx",
+        "-2"
+      ],
+      "baseline_data": [],
+      "model_latex": "\\int _ { - 2 } ^ { 1 } 2 \\, d x",
+      "model_data": {
+        "source": "\\int _ { - 2 } ^ { 1 } 2 \\, d x",
+        "normalized": "Integral(Integer(2), Tuple(Symbol(Token('SYMBOL', 'x')), Integer(-2), Integer(1)))",
+        "latex": "\\int _ { - 2 } ^ { 1 } 2 \\, d x",
+        "symbols": [],
+        "status": "specialist_computed",
+        "operation": "integral",
+        "result": "6",
+        "result_latex": "6"
+      },
+      "confidence": 0.9999502692613069,
+      "baseline_seconds": 1.717,
+      "model_seconds": 0.885,
+      "detector_max_iou": 0.8314902372177649,
+      "reparsed_model_data": {
+        "source": "\\int _ { - 2 } ^ { 1 } 2 \\, d x",
+        "normalized": "Integral(Integer(2), Tuple(Symbol(Token('SYMBOL', 'x')), Integer(-2), Integer(1)))",
+        "latex": "\\int _ { - 2 } ^ { 1 } 2 \\, d x",
+        "symbols": [],
+        "status": "specialist_computed",
+        "operation": "integral",
+        "result": "6",
+        "result_latex": "6"
+      },
+      "final_model_data": {
+        "source": "\\int _ { - 2 } ^ { 1 } 2 \\, d x",
+        "normalized": "Integral(Integer(2), Tuple(Symbol(Token('SYMBOL', 'x')), Integer(-2), Integer(1)))",
+        "latex": "\\int _ { - 2 } ^ { 1 } 2 \\, d x",
+        "symbols": [],
+        "status": "specialist_computed",
+        "operation": "integral",
+        "result": "6",
+        "result_latex": "6"
+      },
+      "final_result_correct": true
+    },
+    {
+      "time": 450,
+      "bbox": [
+        1090,
+        150,
+        1370,
+        314
+      ],
+      "expected_latex": "\\int_{-3}^{3}\\sqrt{9-x^2}\\,dx",
+      "expected_result": "9*pi/2",
+      "baseline_ocr": [
+        "3",
+        "√9 − x2 dx",
+        "-3",
+        "in"
+      ],
+      "baseline_data": [],
+      "model_latex": "\\int _ { - 3 } ^ { 3 } \\sqrt { 9 - x ^ { 2 } } \\, d x \\atop \\mathrm { i n }",
+      "model_data": {
+        "source": "\\int _ { - 3 } ^ { 3 } \\sqrt { 9 - x ^ { 2 } } \\, d x \\atop \\mathrm { i n }",
+        "normalized": "\\int_{-3}^{3}\\sqrt{9-x^{2}}\\,dx\\atop\\mathrm{in}",
+        "latex": "\\int _ { - 3 } ^ { 3 } \\sqrt { 9 - x ^ { 2 } } \\, d x \\atop \\mathrm { i n }",
+        "symbols": [],
+        "status": "recognized_unparsed",
+        "operation": "integral"
+      },
+      "confidence": 0.9891180558497483,
+      "baseline_seconds": 0.746,
+      "model_seconds": 0.592,
+      "detector_max_iou": 0.8403219463451483,
+      "reparsed_model_data": {
+        "source": "\\int _ { - 3 } ^ { 3 } \\sqrt { 9 - x ^ { 2 } } \\, d x \\atop \\mathrm { i n }",
+        "normalized": "\\int_{-3}^{3}\\sqrt{9-x^{2}}\\,dx\\atop\\mathrm{in}",
+        "latex": "\\int _ { - 3 } ^ { 3 } \\sqrt { 9 - x ^ { 2 } } \\, d x \\atop \\mathrm { i n }",
+        "symbols": [],
+        "status": "recognized_unparsed",
+        "operation": "integral"
+      },
+      "detector_latex": "\\int _ { - 3 } ^ { 3 } \\sqrt { 9 - x ^ { 2 } } \\, d x \\, \\mathrm { i n }",
+      "detector_data": {
+        "source": "\\int _ { - 3 } ^ { 3 } \\sqrt { 9 - x ^ { 2 } } \\, d x \\, \\mathrm { i n }",
+        "normalized": "\\int_{-3}^{3}\\sqrt{9-x^{2}}\\,dx\\,\\mathrm{in}",
+        "latex": "\\int _ { - 3 } ^ { 3 } \\sqrt { 9 - x ^ { 2 } } \\, d x \\, \\mathrm { i n }",
+        "symbols": [],
+        "status": "recognized_unparsed",
+        "operation": "integral"
+      },
+      "final_model_data": {
+        "source": "\\int _ { - 3 } ^ { 3 } \\sqrt { 9 - x ^ { 2 } } \\, d x \\atop \\mathrm { i n }",
+        "normalized": "Integral(Pow(Add(Integer(9), Mul(Integer(-1), Pow(Symbol('x'), Integer(2)))), Rational(1, 2)), Tuple(Symbol(Token('SYMBOL', 'x')), Integer(-3), Integer(3)))",
+        "latex": "\\int _ { - 3 } ^ { 3 } \\sqrt { 9 - x ^ { 2 } } \\, d x \\atop \\mathrm { i n }",
+        "symbols": [],
+        "status": "specialist_computed",
+        "operation": "integral",
+        "parsed_latex": "\\int _ { - 3 } ^ { 3 } \\sqrt { 9 - x ^ { 2 } } \\, d x",
+        "result": "9*pi/2",
+        "result_latex": "\\frac{9 \\pi}{2}"
+      },
+      "final_result_correct": true
+    },
+    {
+      "time": 950,
+      "bbox": [
+        742,
+        208,
+        1018,
+        322
+      ],
+      "expected_latex": "\\int_{a}^{a} f(x)\\,dx=0",
+      "expected_result": "0",
+      "baseline_ocr": [
+        "f(x)dx = 0",
+        "Ja"
+      ],
+      "baseline_data": [],
+      "model_latex": "\\int _ { a } ^ { a } f ( x ) d x = 0",
+      "model_data": {
+        "source": "\\int _ { a } ^ { a } f ( x ) d x = 0",
+        "normalized": "\\int_{a}^{a}f(x)dx=0",
+        "latex": "\\int _ { a } ^ { a } f ( x ) d x = 0",
+        "symbols": [],
+        "status": "recognized_unparsed",
+        "operation": "integral"
+      },
+      "confidence": 0.9999978381107564,
+      "baseline_seconds": 0.782,
+      "model_seconds": 0.791,
+      "detector_max_iou": 0.9512137431117859,
+      "reparsed_model_data": {
+        "source": "\\int _ { a } ^ { a } f ( x ) d x = 0",
+        "normalized": "\\int_{a}^{a}f(x)dx=0",
+        "latex": "\\int _ { a } ^ { a } f ( x ) d x = 0",
+        "symbols": [],
+        "status": "specialist_identity",
+        "operation": "integral",
+        "result": "0",
+        "condition": "若被积函数在所论区间可积，零长度区间的定积分等于零"
+      },
+      "final_model_data": {
+        "source": "\\int _ { a } ^ { a } f ( x ) d x = 0",
+        "normalized": "\\int_{a}^{a}f(x)dx=0",
+        "latex": "\\int _ { a } ^ { a } f ( x ) d x = 0",
+        "symbols": [],
+        "status": "specialist_identity",
+        "operation": "integral",
+        "result": "0",
+        "condition": "若被积函数在所论区间可积，零长度区间的定积分等于零"
+      },
+      "final_result_correct": true
+    },
+    {
+      "time": 1050,
+      "bbox": [
+        1050,
+        150,
+        1312,
+        258
+      ],
+      "expected_latex": "\\int_{-2}^{2}(3+5x)\\,dx",
+      "expected_result": "12",
+      "baseline_ocr": [
+        "(3 + 5x)dx ."
+      ],
+      "baseline_data": [],
+      "model_latex": "\\int _ { - 2 } ^ { 2 } ( 3 + 5 x ) d x \\, .",
+      "model_data": {
+        "source": "\\int _ { - 2 } ^ { 2 } ( 3 + 5 x ) d x \\, .",
+        "normalized": "\\int_{-2}^{2}(3+5x)dx\\,.",
+        "latex": "\\int _ { - 2 } ^ { 2 } ( 3 + 5 x ) d x \\, .",
+        "symbols": [],
+        "status": "recognized_unparsed",
+        "operation": "integral"
+      },
+      "confidence": 0.999765211147767,
+      "baseline_seconds": 0.769,
+      "model_seconds": 0.427,
+      "detector_max_iou": 0.8192880936069945,
+      "reparsed_model_data": {
+        "source": "\\int _ { - 2 } ^ { 2 } ( 3 + 5 x ) d x \\, .",
+        "normalized": "Integral(Add(Mul(Integer(5), Symbol(Token('SYMBOL', 'x'))), Integer(3)), Tuple(Symbol(Token('SYMBOL', 'x')), Integer(-2), Integer(2)))",
+        "latex": "\\int _ { - 2 } ^ { 2 } ( 3 + 5 x ) d x \\, .",
+        "symbols": [],
+        "status": "specialist_computed",
+        "operation": "integral",
+        "result": "12",
+        "result_latex": "12"
+      },
+      "final_model_data": {
+        "source": "\\int _ { - 2 } ^ { 2 } ( 3 + 5 x ) d x \\, .",
+        "normalized": "Integral(Add(Mul(Integer(5), Symbol(Token('SYMBOL', 'x'))), Integer(3)), Tuple(Symbol(Token('SYMBOL', 'x')), Integer(-2), Integer(2)))",
+        "latex": "\\int _ { - 2 } ^ { 2 } ( 3 + 5 x ) d x \\, .",
+        "symbols": [],
+        "status": "specialist_computed",
+        "operation": "integral",
+        "parsed_latex": "\\int _ { - 2 } ^ { 2 } ( 3 + 5 x ) d x",
+        "result": "12",
+        "result_latex": "12"
+      },
+      "final_result_correct": true
+    },
+    {
+      "time": 1050,
+      "bbox": [
+        1045,
+        548,
+        1300,
+        660
+      ],
+      "expected_latex": "\\int_{-\\pi}^{\\pi}\\frac{\\sin^3 x}{1+x^2}\\,dx",
+      "expected_result": "0",
+      "baseline_ocr": [
+        "sin³",
+        "x",
+        "dx .",
+        "1 + x2"
+      ],
+      "baseline_data": [],
+      "model_latex": "\\int _ { - \\pi } ^ { \\pi } \\frac { \\operatorname { s i n } ^ { 3 } x } { 1 + x ^ { 2 } } \\, d x \\, .",
+      "model_data": {
+        "source": "\\int _ { - \\pi } ^ { \\pi } \\frac { \\operatorname { s i n } ^ { 3 } x } { 1 + x ^ { 2 } } \\, d x \\, .",
+        "normalized": "\\int_{-\\pi}^{\\pi}\\frac{\\operatorname{sin}^{3}x}{1+x^{2}}\\,dx\\,.",
+        "latex": "\\int _ { - \\pi } ^ { \\pi } \\frac { \\operatorname { s i n } ^ { 3 } x } { 1 + x ^ { 2 } } \\, d x \\, .",
+        "symbols": [],
+        "status": "recognized_unparsed",
+        "operation": "integral"
+      },
+      "confidence": 0.9938623674150329,
+      "baseline_seconds": 0.878,
+      "model_seconds": 0.58,
+      "detector_max_iou": 0.8039893590341186,
+      "reparsed_model_data": {
+        "source": "\\int _ { - \\pi } ^ { \\pi } \\frac { \\operatorname { s i n } ^ { 3 } x } { 1 + x ^ { 2 } } \\, d x \\, .",
+        "normalized": "Integral(Mul(Pow(Add(Pow(Symbol('x'), Integer(2)), Integer(1)), Integer(-1)), Pow(sin(Symbol(Token('SYMBOL', 'x'))), Integer(3))), Tuple(Symbol(Token('SYMBOL', 'x')), Mul(Integer(-1), pi), pi))",
+        "latex": "\\int _ { - \\pi } ^ { \\pi } \\frac { \\operatorname { s i n } ^ { 3 } x } { 1 + x ^ { 2 } } \\, d x \\, .",
+        "symbols": [],
+        "status": "specialist_computed",
+        "operation": "integral",
+        "result": "0",
+        "result_latex": "0"
+      },
+      "final_model_data": {
+        "source": "\\int _ { - \\pi } ^ { \\pi } \\frac { \\operatorname { s i n } ^ { 3 } x } { 1 + x ^ { 2 } } \\, d x \\, .",
+        "normalized": "Integral(Mul(Pow(Add(Pow(Symbol('x'), Integer(2)), Integer(1)), Integer(-1)), Pow(sin(Symbol(Token('SYMBOL', 'x'))), Integer(3))), Tuple(Symbol(Token('SYMBOL', 'x')), Mul(Integer(-1), pi), pi))",
+        "latex": "\\int _ { - \\pi } ^ { \\pi } \\frac { \\operatorname { s i n } ^ { 3 } x } { 1 + x ^ { 2 } } \\, d x \\, .",
+        "symbols": [],
+        "status": "specialist_computed",
+        "operation": "integral",
+        "parsed_latex": "\\int _ { - \\pi } ^ { \\pi } \\frac { \\sin ^ { 3 } x } { 1 + x ^ { 2 } } \\, d x",
+        "result": "0",
+        "result_latex": "0"
+      },
+      "final_result_correct": true
+    }
+  ],
+  "matrix_api": {
+    "duration_seconds": 59.02,
+    "video_seconds": 486.4,
+    "metrics": {
+      "coarse_frames": 486,
+      "selected_frames": 12,
+      "sampling_step_ms": 1000,
+      "budget": 12,
+      "gain_mode": "learned_mlp",
+      "semantic_pilot_frames": 0,
+      "dynamic_clips": 0,
+      "segments": 9,
+      "knowledge_anchors": 2,
+      "ocr_regions": 240,
+      "cues": 0,
+      "visual_structure_version": 2,
+      "formula_regions": 78,
+      "chart_regions": 0,
+      "diagram_regions": 0,
+      "geometry_engine": "opencv",
+      "specialist_formula_regions": 35,
+      "specialist_chart_regions": 0,
+      "specialist_metrics": {
+        "detector_frames": 12,
+        "formula_attempts": 38,
+        "formula_regions": 35,
+        "matrix_regions": 13
+      },
+      "structured_pilot_frames": 5,
+      "derivation_links": 0,
+      "visual_mode": "layout_ocr",
+      "dynamic_mode": "change_features",
+      "audio_mode": "unavailable",
+      "ocr_engine": "rapidocr_v3",
+      "elapsed_ms": 56776,
+      "curriculum_status": "ready",
+      "curriculum_stages": 5,
+      "curriculum_questions": 8
+    },
+    "index_status": "partial",
+    "matrices": [
+      {
+        "time": 69000,
+        "entries": [
+          [
+            "3",
+            "1",
+            "7"
+          ],
+          [
+            "1",
+            "2",
+            "4"
+          ]
+        ],
+        "rref": [
+          [
+            "1",
+            "0",
+            "2"
+          ],
+          [
+            "0",
+            "1",
+            "1"
+          ]
+        ],
+        "uncertain_cells": []
+      },
+      {
+        "time": 173000,
+        "entries": [
+          [
+            "1",
+            "2",
+            "4"
+          ],
+          [
+            "3",
+            "1",
+            "7"
+          ]
+        ],
+        "rref": [
+          [
+            "1",
+            "0",
+            "2"
+          ],
+          [
+            "0",
+            "1",
+            "1"
+          ]
+        ],
+        "uncertain_cells": [
+          {
+            "row": 1,
+            "column": 2,
+            "selected": "7",
+            "candidates": {
+              "2": 0.898,
+              "7": 0.605
+            }
+          }
+        ]
+      },
+      {
+        "time": 208000,
+        "entries": [
+          [
+            "1",
+            "2",
+            "4"
+          ],
+          [
+            "3",
+            "1",
+            "7"
+          ]
+        ],
+        "rref": [
+          [
+            "1",
+            "0",
+            "2"
+          ],
+          [
+            "0",
+            "1",
+            "1"
+          ]
+        ],
+        "uncertain_cells": [
+          {
+            "row": 1,
+            "column": 2,
+            "selected": "7",
+            "candidates": {
+              "2": 0.898,
+              "7": 0.595
+            }
+          }
+        ]
+      },
+      {
+        "time": 440500,
+        "entries": [
+          [
+            "0",
+            "-5",
+            "-5"
+          ],
+          [
+            "3",
+            "1",
+            "7"
+          ]
+        ],
+        "rref": [
+          [
+            "1",
+            "0",
+            "2"
+          ],
+          [
+            "0",
+            "1",
+            "1"
+          ]
+        ],
+        "uncertain_cells": []
+      },
+      {
+        "time": 441000,
+        "entries": [
+          [
+            "0",
+            "-5",
+            "-5"
+          ],
+          [
+            "3",
+            "1",
+            "7"
+          ]
+        ],
+        "rref": [
+          [
+            "1",
+            "0",
+            "2"
+          ],
+          [
+            "0",
+            "1",
+            "1"
+          ]
+        ],
+        "uncertain_cells": []
+      },
+      {
+        "time": 441500,
+        "entries": [
+          [
+            "0",
+            "-5",
+            "-5"
+          ],
+          [
+            "3",
+            "1",
+            "7"
+          ]
+        ],
+        "rref": [
+          [
+            "1",
+            "0",
+            "2"
+          ],
+          [
+            "0",
+            "1",
+            "1"
+          ]
+        ],
+        "uncertain_cells": []
+      },
+      {
+        "time": 485000,
+        "entries": [
+          [
+            "0",
+            "-5",
+            "-5"
+          ],
+          [
+            "3",
+            "1",
+            "7"
+          ]
+        ],
+        "rref": [
+          [
+            "1",
+            "0",
+            "2"
+          ],
+          [
+            "0",
+            "1",
+            "1"
+          ]
+        ],
+        "uncertain_cells": []
+      }
+    ],
+    "specialist_evidence": 37,
+    "questions": 8,
+    "qa": {
+      "answer": "矩阵单元格重建（LaTeX）：\\begin{bmatrix}3&1&7\\\\1&2&4\\end{bmatrix}。矩阵结构：2 行 3 列，元素 [['3', '1', '7'], ['1', '2', '4']]。按识别的增广列计算，行最简形为 [['1', '0', '2'], ['0', '1', '1']]。整式模型与逐单元格识别结果存在差异，请以画面核对。 [1]",
+      "trace": [
+        {
+          "stage": "local_audio",
+          "candidates": 0,
+          "selected": 0,
+          "sufficient": false
+        },
+        {
+          "stage": "local_visual",
+          "candidates": 28,
+          "selected": 6,
+          "sufficient": true
+        },
+        {
+          "stage": "focused_decode",
+          "candidates": 30,
+          "selected": 6,
+          "sufficient": true
+        },
+        {
+          "stage": "structured_reasoning",
+          "visual_kind": "formula",
+          "sufficient": true
+        }
+      ]
+    }
+  },
+  "integral_index": {
+    "video_seconds": 1236.2,
+    "seconds": 77.88,
+    "metrics": {
+      "coarse_frames": 1236,
+      "selected_frames": 12,
+      "sampling_step_ms": 1000,
+      "budget": 12,
+      "gain_mode": "learned_mlp",
+      "semantic_pilot_frames": 0,
+      "dynamic_clips": 0,
+      "segments": 38,
+      "knowledge_anchors": 29,
+      "ocr_regions": 256,
+      "cues": 0,
+      "visual_structure_version": 2,
+      "formula_regions": 35,
+      "chart_regions": 0,
+      "diagram_regions": 0,
+      "geometry_engine": "opencv",
+      "specialist_formula_regions": 23,
+      "specialist_chart_regions": 0,
+      "specialist_metrics": {
+        "detector_frames": 12,
+        "formula_attempts": 42,
+        "formula_regions": 23
+      },
+      "structured_pilot_frames": 2,
+      "derivation_links": 0,
+      "visual_mode": "layout_ocr",
+      "dynamic_mode": "change_features",
+      "audio_mode": "unavailable",
+      "ocr_engine": "rapidocr_v3",
+      "elapsed_ms": 77876
+    },
+    "formulas": [
+      {
+        "time": 0,
+        "source": "1 \\; / \\; 2 2",
+        "status": "recognized_unparsed",
+        "operation": "expression",
+        "result": null
+      },
+      {
+        "time": 117000,
+        "source": "y = f ( x ) \\, ,",
+        "status": "recognized_unparsed",
+        "operation": "expression",
+        "result": null
+      },
+      {
+        "time": 117000,
+        "source": "\\int _ { a } ^ { b } f ( x ) d x = A",
+        "status": "recognized_unparsed",
+        "operation": "integral",
+        "result": null
+      },
+      {
+        "time": 200000,
+        "source": "y = f ( x )",
+        "status": "recognized_unparsed",
+        "operation": "expression",
+        "result": null
+      },
+      {
+        "time": 200000,
+        "source": "\\int",
+        "status": "recognized_unparsed",
+        "operation": "integral",
+        "result": null
+      },
+      {
+        "time": 200000,
+        "source": "\\int",
+        "status": "recognized_unparsed",
+        "operation": "integral",
+        "result": null
+      },
+      {
+        "time": 316000,
+        "source": "\\mathrm { w r i t t e n ~ } \\int _ { a } ^ { b } f ( x ) d x ,",
+        "status": "recognized_unparsed",
+        "operation": "integral",
+        "result": null
+      },
+      {
+        "time": 316000,
+        "source": "x = a , \\, x = b \\, .",
+        "status": "recognized_unparsed",
+        "operation": "expression",
+        "result": null
+      },
+      {
+        "time": 529000,
+        "source": "f ( x ) = \\frac { x ^ { 2 } - x } { | x - 1 | } = \\frac { x ( x - 1 ) } { | x - 1 | } = \\left\\{ \\begin{matrix} { x , \\mathrm { ~ i f ~ } \\, x > 1 } \\\\ { - x , \\mathrm { i f ~ } \\, x < 1 . } \\\\ \\end{matrix} \\right.",
+        "status": "recognized_unparsed",
+        "operation": "matrix",
+        "result": null
+      },
+      {
+        "time": 529000,
+        "source": "\\int _ { - 1 } ^ { 3 } \\frac { x ^ { 2 } - x } { | x - 1 | } \\, \\L",
+        "status": "recognized_unparsed",
+        "operation": "integral",
+        "result": null
+      },
+      {
+        "time": 529000,
+        "source": "^ { 4 . }",
+        "status": "recognized_unparsed",
+        "operation": "expression",
+        "result": null
+      },
+      {
+        "time": 529000,
+        "source": "1 2 \\; / \\; 2 2",
+        "status": "recognized_unparsed",
+        "operation": "expression",
+        "result": null
+      },
+      {
+        "time": 644533,
+        "source": "\\int _ { a } ^ { b } d x = b - a",
+        "status": "specialist_identity",
+        "operation": "integral",
+        "result": null
+      },
+      {
+        "time": 645000,
+        "source": "\\int _ { a } ^ { b } d x = b - a",
+        "status": "specialist_identity",
+        "operation": "integral",
+        "result": null
+      },
+      {
+        "time": 645533,
+        "source": "\\int _ { a } ^ { b } d x = b - a",
+        "status": "specialist_identity",
+        "operation": "integral",
+        "result": null
+      },
+      {
+        "time": 847000,
+        "source": "1 7 \\; / \\; 2 2",
+        "status": "recognized_unparsed",
+        "operation": "expression",
+        "result": null
+      },
+      {
+        "time": 920000,
+        "source": "f ( - x ) = f ( x )",
+        "status": "recognized_unparsed",
+        "operation": "expression",
+        "result": null
+      },
+      {
+        "time": 920000,
+        "source": "f ( - x ) = - f ( x )",
+        "status": "recognized_unparsed",
+        "operation": "expression",
+        "result": null
+      },
+      {
+        "time": 920000,
+        "source": "\\int _ { - a } ^ { a } f ( x ) d x = 0 \\qquad \\qquad \\bigwedge ^ { - a } \\qquad \\sp { \\dag ^ { y } } \\bigwedge ^ { + } \\sb { a } \\bigwedge _ { x }",
+        "status": "recognized_unparsed",
+        "operation": "integral",
+        "result": null
+      },
+      {
+        "time": 1022000,
+        "source": "\\int _ { - 2 } ^ { 2 } ( 3 + 5 x ) d x \\, .",
+        "status": "specialist_computed",
+        "operation": "integral",
+        "result": "12"
+      },
+      {
+        "time": 1022000,
+        "source": "\\int _ { - 2 } ^ { 2 } ( 3 + 5 x ) d x = \\int _ { - 2 } ^ { 2 } 3 d x + 5 \\int _ { - 2 } ^ { 2 } x d x",
+        "status": "parsed_unevaluated",
+        "operation": "integral",
+        "result": null
+      },
+      {
+        "time": 1022000,
+        "source": "f ( x ) = x",
+        "status": "recognized_unparsed",
+        "operation": "expression",
+        "result": null
+      },
+      {
+        "time": 1179000,
+        "source": "2 1 \\; / \\; 2 2",
+        "status": "recognized_unparsed",
+        "operation": "expression",
+        "result": null
+      }
+    ],
+    "warnings": [
+      "音频存在，但未获得字幕；请配置本地 VIDEO_ASR_MODEL"
+    ]
+  },
+  "chart_comparison": [
+    {
+      "image": "00339007006077",
+      "ground_truth_cells": 5,
+      "legacy_chart_regions": 0,
+      "legacy_table_cells": 0,
+      "model_table": "Country | Share of children who are wasted, 2010 <0x0A> Haiti | 6.12 <0x0A> Libya | 5.32 <0x0A> Morocco | 5.11 <0x0A> Lebanon | 4.5 <0x0A> Colombia | 1.45",
+      "complete": true,
+      "matched_cells": 5,
+      "within_5_percent": 5,
+      "model_seconds": 21.46,
+      "baseline_seconds": 2.83,
+      "hybrid_method": "deplot_plus_ocr",
+      "hybrid_metrics": {
+        "matched": 5,
+        "accurate": 5
+      }
+    },
+    {
+      "image": "00795994017065",
+      "ground_truth_cells": 32,
+      "legacy_chart_regions": 0,
+      "legacy_table_cells": 0,
+      "model_table": "Entity | 2005 | 2006 | 2007 | 2008 | 2009 | 2010 | 2011 | 2012 <0x0A> Myanmar | 39.9 | 39.8 | 39.7 | 38.9 | 36.4 | 35.7 | 34.9 | 35.4 <0x0A> Zambia | 27.8 | 27.8 | 27.4 | 27.4 | 27.0 | 27.0 | 26.5 | 26.2 <0x0A> Eastern Sub-Saharan Africa | 14.4 | 14.4 | 14.4",
+      "complete": false,
+      "matched_cells": 0,
+      "within_5_percent": 0,
+      "model_seconds": 19.79,
+      "baseline_seconds": 1.26,
+      "final_model": {
+        "table": "Entity | 2005 | 2006 | 2007 | 2008 | 2009 | 2010 | 2011 | 2012 <0x0A> Myanmar | 39.9 | 39.8 | 39.7 | 38.9 | 36.4 | 35.7 | 34.9 | 35.4 <0x0A> Zambia | 27.8 | 27.8 | 27.4 | 27.4 | 27.0 | 27.0 | 26.5 | 26.2 <0x0A> Eastern Sub-Saharan Africa | 14.4 | 14.4 | 14.4 | 14.4 | 14.4 | 14",
+        "complete": false,
+        "seconds": 37.25,
+        "matched": 0,
+        "accurate": 0
+      },
+      "hybrid_series": [
+        {
+          "name": "Eastern Sub-Saharan Africa",
+          "values": [
+            {
+              "label": "2005",
+              "value": 19.92
+            },
+            {
+              "label": "2006",
+              "value": 19.79
+            },
+            {
+              "label": "2007",
+              "value": 19.79
+            },
+            {
+              "label": "2008",
+              "value": 19.79
+            },
+            {
+              "label": "2009",
+              "value": 19.659
+            },
+            {
+              "label": "2010",
+              "value": 19.659
+            },
+            {
+              "label": "2011",
+              "value": 19.92
+            },
+            {
+              "label": "2012",
+              "value": 20.182
+            }
+          ],
+          "hue_degrees": 0
+        },
+        {
+          "name": "Zambia",
+          "values": [
+            {
+              "label": "2005",
+              "value": 27.23
+            },
+            {
+              "label": "2006",
+              "value": 27.099
+            },
+            {
+              "label": "2007",
+              "value": 26.708
+            },
+            {
+              "label": "2008",
+              "value": 26.708
+            },
+            {
+              "label": "2009",
+              "value": 26.186
+            },
+            {
+              "label": "2010",
+              "value": 26.316
+            },
+            {
+              "label": "2011",
+              "value": 26.316
+            },
+            {
+              "label": "2012",
+              "value": 26.577
+            }
+          ],
+          "hue_degrees": 168
+        },
+        {
+          "name": "New Zealand",
+          "values": [
+            {
+              "label": "2005",
+              "value": 13.655
+            },
+            {
+              "label": "2006",
+              "value": 13.199
+            },
+            {
+              "label": "2007",
+              "value": 13.133
+            },
+            {
+              "label": "2008",
+              "value": 12.742
+            },
+            {
+              "label": "2009",
+              "value": 12.154
+            },
+            {
+              "label": "2010",
+              "value": 11.567
+            },
+            {
+              "label": "2011",
+              "value": 11.893
+            },
+            {
+              "label": "2012",
+              "value": 10.588
+            }
+          ],
+          "hue_degrees": 192
+        },
+        {
+          "name": "Myanmar",
+          "values": [
+            {
+              "label": "2005",
+              "value": 59.469
+            },
+            {
+              "label": "2006",
+              "value": 59.6
+            },
+            {
+              "label": "2007",
+              "value": 59.208
+            },
+            {
+              "label": "2008",
+              "value": 58.947
+            },
+            {
+              "label": "2009",
+              "value": 58.164
+            },
+            {
+              "label": "2010",
+              "value": 57.12
+            },
+            {
+              "label": "2011",
+              "value": 56.336
+            },
+            {
+              "label": "2012",
+              "value": 55.162
+            }
+          ],
+          "hue_degrees": 264
+        }
+      ],
+      "hybrid_method": "open_axis_multiseries",
+      "hybrid_metrics": {
+        "matched": 32,
+        "accurate": 32
+      }
+    },
+    {
+      "image": "5090",
+      "ground_truth_cells": 17,
+      "legacy_chart_regions": 0,
+      "legacy_table_cells": 0,
+      "model_table": "Entity | Individuals <0x0A> MEDIAN | 39 <0x0A> Germany | 57 <0x0A> LUK | 45 <0x0A> Sweden | 37 <0x0A> Denmark | 54 <0x0A> France | 38 <0x0A> Netherla nns | 40 <0x0A> Spain | 29 <0x0A> Italy | 22",
+      "complete": true,
+      "matched_cells": 0,
+      "within_5_percent": 0,
+      "model_seconds": 7.66,
+      "baseline_seconds": 1.49,
+      "hybrid_table": [
+        [
+          "Italy",
+          "22.0",
+          "74.0"
+        ],
+        [
+          "Spa in",
+          "29.0",
+          "63.0"
+        ],
+        [
+          "Netherlands",
+          "40.0",
+          "58.0"
+        ],
+        [
+          "France",
+          "38.0",
+          "55.0"
+        ],
+        [
+          "Denmark",
+          "42.0",
+          "54.0"
+        ],
+        [
+          "Sweden",
+          "37.0",
+          "53.0"
+        ],
+        [
+          "UK",
+          "45.0",
+          "49.0"
+        ],
+        [
+          "Germany",
+          "57.0",
+          "35.0"
+        ],
+        [
+          "MEDIAN",
+          "39.0",
+          "55.0"
+        ]
+      ],
+      "hybrid_headers": [
+        "类别",
+        "Individual's responsibility",
+        "Government's responsibility"
+      ],
+      "hybrid_method": "printed_label_geometry",
+      "hybrid_metrics": {
+        "matched": 15,
+        "accurate": 14
+      }
+    }
+  ],
+  "chart_api": {
+    "seconds": 27.55,
+    "metrics": {
+      "coarse_frames": 5,
+      "selected_frames": 3,
+      "sampling_step_ms": 1000,
+      "budget": 3,
+      "gain_mode": "learned_mlp",
+      "semantic_pilot_frames": 0,
+      "dynamic_clips": 0,
+      "segments": 1,
+      "knowledge_anchors": 1,
+      "ocr_regions": 75,
+      "cues": 0,
+      "visual_structure_version": 2,
+      "formula_regions": 0,
+      "chart_regions": 1,
+      "diagram_regions": 0,
+      "geometry_engine": "opencv",
+      "specialist_formula_regions": 0,
+      "specialist_chart_regions": 1,
+      "specialist_metrics": {
+        "chart_attempts": 1,
+        "chart_regions": 1
+      },
+      "structured_pilot_frames": 0,
+      "derivation_links": 0,
+      "visual_mode": "layout_ocr",
+      "dynamic_mode": "change_features",
+      "audio_mode": "no_audio",
+      "ocr_engine": "rapidocr_v3",
+      "elapsed_ms": 26684,
+      "curriculum_status": "ready",
+      "curriculum_stages": 1,
+      "curriculum_questions": 2
+    },
+    "table": {
+      "title": "",
+      "headers": [
+        "Country",
+        "Share of children who are wasted, 2010"
+      ],
+      "rows": [
+        [
+          "Haiti",
+          "6.12"
+        ],
+        [
+          "Libya",
+          "5.32"
+        ],
+        [
+          "Morocco",
+          "5.11"
+        ],
+        [
+          "Lebanon",
+          "4.5"
+        ],
+        [
+          "Colombia",
+          "1.45"
+        ]
+      ],
+      "series": [
+        {
+          "name": "Share of children who are wasted, 2010",
+          "values": [
+            {
+              "label": "Haiti",
+              "value": 6.12,
+              "unit": "%"
+            },
+            {
+              "label": "Libya",
+              "value": 5.32,
+              "unit": "%"
+            },
+            {
+              "label": "Morocco",
+              "value": 5.11,
+              "unit": "%"
+            },
+            {
+              "label": "Lebanon",
+              "value": 4.5,
+              "unit": "%"
+            },
+            {
+              "label": "Colombia",
+              "value": 1.45,
+              "unit": "%"
+            }
+          ]
+        }
+      ],
+      "kind": "chart_table",
+      "recognition": "deplot_int8",
+      "model": "deplot-int8",
+      "token_confidence": 0.9957022802777675,
+      "raw_table": "Country | Share of children who are wasted, 2010 <0x0A> Haiti | 6.12 <0x0A> Libya | 5.32 <0x0A> Morocco | 5.11 <0x0A> Lebanon | 4.5 <0x0A> Colombia | 1.45",
+      "verification": "ocr_agreement",
+      "axis": {
+        "unit": "%",
+        "error": 0.0
+      }
+    },
+    "answer": "按图表刻度估算，Haiti最高，数值约为 6.12%（误差约 ±0%）。 [1]",
+    "trace": [
+      {
+        "stage": "local_audio",
+        "candidates": 0,
+        "selected": 0,
+        "sufficient": false
+      },
+      {
+        "stage": "local_visual",
+        "candidates": 76,
+        "selected": 8,
+        "sufficient": true
+      },
+      {
+        "stage": "structured_reasoning",
+        "visual_kind": "chart_table",
+        "sufficient": true
+      }
+    ],
+    "answer_after_format_fix": "按图中标注，Haiti最高，数值为 6.12%。"
+  }
+}

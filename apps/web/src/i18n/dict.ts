@@ -134,6 +134,8 @@ export const DICT: Record<string, string> = {
   分钟: "min",
   到期复习: "Reviews due",
   已掌握维度: "Mastered dimensions",
+  已测维度: "Assessed dimensions",
+  收起: "Collapse",
   题: "cards",
   维: "dims",
   "去复习": "Review now",

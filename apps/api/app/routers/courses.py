@@ -797,6 +797,8 @@ def select_stage(course_id: int, stage_id: int, db: Session = Depends(get_db)):
     stage = db.get(Stage, stage_id)
     if not stage or stage.course_id != course_id:
         raise HTTPException(404, "关卡不存在")
+    if jobs.material_pending(db, course_id, stage_id):
+        raise HTTPException(409, "这一关正在编排，请等待发布")
     first_card = (
         db.query(Card)
         .filter_by(course_id=course_id, stage_id=stage_id)
