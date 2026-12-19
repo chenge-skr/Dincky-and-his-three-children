@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { usePrefs } from "../prefs";
+import Pet from "../pet/Pet";
 
 const MODE_DOT: Record<string, string> = {
   fast: "bg-amber-400",
@@ -92,6 +93,7 @@ export default function Shell() {
 
   return (
     <div className="flex h-full bg-slate-50">
+      <Pet />
       <aside
         className={`fixed inset-y-0 left-0 z-30 flex w-[248px] shrink-0 flex-col border-r border-slate-200 bg-white transition-transform md:static md:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full"

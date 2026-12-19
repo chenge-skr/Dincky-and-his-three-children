@@ -4,17 +4,23 @@ import { DICT } from "./i18n/dict";
 export type Theme = "light" | "dark";
 export type FontSize = "small" | "medium" | "large";
 export type Lang = "zh" | "en";
+export type Voice = "off" | "sfx" | "voice";
+export type Gender = "female" | "male";
 
 export interface Prefs {
   theme: Theme;
   fontSize: FontSize;
   lang: Lang;
+  voice: Voice;
+  gender: Gender;
 }
 
 interface PrefsContextValue extends Prefs {
   setTheme: (value: Theme) => void;
   setFontSize: (value: FontSize) => void;
   setLang: (value: Lang) => void;
+  setVoice: (value: Voice) => void;
+  setGender: (value: Gender) => void;
   reset: () => void;
   t: (text: string) => string;
 }
@@ -25,6 +31,8 @@ const DEFAULT_PREFS: Prefs = {
   theme: "light",
   fontSize: "medium",
   lang: "zh",
+  voice: "sfx",
+  gender: "female",
 };
 
 const FONT_RATIO: Record<FontSize, number> = {
@@ -48,6 +56,9 @@ function readPrefs(): Prefs {
           ? parsed.fontSize
           : "medium",
       lang: parsed.lang === "en" ? "en" : "zh",
+      voice:
+        parsed.voice === "off" || parsed.voice === "voice" ? parsed.voice : "sfx",
+      gender: parsed.gender === "male" ? "male" : "female",
     };
   } catch {
     return DEFAULT_PREFS;
@@ -81,6 +92,8 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       setTheme: (theme) => setPrefs((p) => ({ ...p, theme })),
       setFontSize: (fontSize) => setPrefs((p) => ({ ...p, fontSize })),
       setLang: (lang) => setPrefs((p) => ({ ...p, lang })),
+      setVoice: (voice) => setPrefs((p) => ({ ...p, voice })),
+      setGender: (gender) => setPrefs((p) => ({ ...p, gender })),
       reset: () => setPrefs(DEFAULT_PREFS),
       t: (text) => (prefs.lang === "en" ? DICT[text] ?? text : text),
     }),

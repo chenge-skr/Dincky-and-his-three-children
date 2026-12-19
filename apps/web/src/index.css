@@ -153,6 +153,25 @@ button {
   font-family: inherit;
 }
 
+/* 桌宠墨团书灵：待机呼吸动画 */
+.mochi-hit {
+  transition: filter 0.15s ease;
+}
+.mochi-hit:hover {
+  filter: brightness(1.06);
+}
+.mochi-sprite {
+  animation: mochi-breathe 3.2s ease-in-out infinite;
+  transform-origin: 50% 60%;
+}
+@keyframes mochi-breathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2px) scale(1.025); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mochi-sprite { animation: none; }
+}
+
 @media print {
   body {
     background: #fff !important;

@@ -1,5 +1,12 @@
 import { useNavigate } from "react-router-dom";
-import { usePrefs, type FontSize, type Lang, type Theme } from "../prefs";
+import {
+  usePrefs,
+  type FontSize,
+  type Gender,
+  type Lang,
+  type Theme,
+  type Voice,
+} from "../prefs";
 
 type Option<T extends string> = { value: T; label: string; hint?: string };
 
@@ -17,6 +24,17 @@ const FONT_SIZES: Option<FontSize>[] = [
 const LANGS: Option<Lang>[] = [
   { value: "zh", label: "中文" },
   { value: "en", label: "英文" },
+];
+
+const VOICES: Option<Voice>[] = [
+  { value: "off", label: "静音" },
+  { value: "sfx", label: "提示音" },
+  { value: "voice", label: "语音朗读" },
+];
+
+const GENDERS: Option<Gender>[] = [
+  { value: "female", label: "女" },
+  { value: "male", label: "男" },
 ];
 
 function Segmented<T extends string>({
@@ -54,8 +72,20 @@ function Segmented<T extends string>({
 
 export default function Settings() {
   const navigate = useNavigate();
-  const { theme, fontSize, lang, setTheme, setFontSize, setLang, reset, t } =
-    usePrefs();
+  const {
+    theme,
+    fontSize,
+    lang,
+    voice,
+    gender,
+    setTheme,
+    setFontSize,
+    setLang,
+    setVoice,
+    setGender,
+    reset,
+    t,
+  } = usePrefs();
 
   return (
     <div className="mx-auto min-h-full max-w-[720px] bg-slate-50 px-5 pt-8 pb-16">
@@ -94,6 +124,30 @@ export default function Settings() {
       </section>
 
       <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 className="text-base font-medium text-slate-900">{t("桌宠声音")}</h2>
+        <p className="mt-1 text-xs leading-5 text-slate-500">
+          {t("选择墨团书灵的发声方式：静音、提示音或语音朗读（使用浏览器内置语音）。")}
+        </p>
+        <Segmented
+          options={VOICES.map((o) => ({ ...o, label: t(o.label) }))}
+          value={voice}
+          onChange={setVoice}
+        />
+      </section>
+
+      <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 className="text-base font-medium text-slate-900">{t("桌宠性别")}</h2>
+        <p className="mt-1 text-xs leading-5 text-slate-500">
+          {t("影响书灵的说话语气与称呼，形象保持一致。")}
+        </p>
+        <Segmented
+          options={GENDERS.map((o) => ({ ...o, label: t(o.label) }))}
+          value={gender}
+          onChange={setGender}
+        />
+      </section>
+
+      <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
         <div className="flex items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-medium text-slate-900">{t("当前设置")}</h2>
@@ -101,6 +155,10 @@ export default function Settings() {
               {t("主题")}: {t(theme === "dark" ? "深色" : "浅色")} · {t("字号大小")}:{" "}
               {t(fontSize === "small" ? "小" : fontSize === "large" ? "大" : "中")} ·{" "}
               {t("界面语言")}: {t(lang === "en" ? "英文" : "中文")}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {t("声音")}: {t(voice === "off" ? "静音" : voice === "voice" ? "语音朗读" : "提示音")} ·{" "}
+              {t("性别")}: {t(gender === "male" ? "男" : "女")}
             </p>
           </div>
           <button
