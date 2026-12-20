@@ -85,6 +85,7 @@ export default function Shell() {
 
   const functions = cid
     ? [
+        { label: t("学情地图"), to: `/courses/${cid}/analytics` },
         { label: t("学习总览"), to: `/courses/${cid}` },
         { label: t("错题重练"), to: `/courses/${cid}/reviews` },
         { label: t("学习报告"), to: `/courses/${cid}/report` },

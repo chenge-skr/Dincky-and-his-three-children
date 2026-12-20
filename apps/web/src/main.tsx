@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
 import Home from "./pages/Home";
 import Course from "./pages/Course";
+import Analytics from "./pages/Analytics";
 import Build from "./pages/Build";
 import Evidence from "./pages/Evidence";
 import Share from "./pages/Share";
@@ -43,6 +44,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route path="/settings" element={<Settings />} />
             <Route path="/feedback" element={<Feedback />} />
             <Route path="/courses/:courseId/build" element={<Build />} />
+            <Route path="/courses/:courseId/analytics" element={<Analytics />} />
             <Route path="/courses/:courseId" element={<Course />} />
             <Route path="/courses/:courseId/reviews" element={<Reviews />} />
             <Route path="/courses/:courseId/report" element={<Report />} />
