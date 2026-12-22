@@ -1,22 +1,27 @@
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { UploadResult } from "../api/types";
 import OfflineBanner from "../components/OfflineBanner";
 import VideoLibrary from "../components/VideoLibrary";
 import CourseRadar from "../components/CourseRadar";
+import { usePrefs } from "../prefs";
+import "./Course.css";
 
 export default function Course() {
   const { courseId } = useParams();
   const id = Number(courseId);
   const navigate = useNavigate();
+  const { t } = usePrefs();
   const queryClient = useQueryClient();
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState("");
   const [textOpen, setTextOpen] = useState(false);
   const [textTitle, setTextTitle] = useState("");
   const [textBody, setTextBody] = useState("");
+  const routeRef = useRef<HTMLDivElement>(null);
+  const [routeVisible, setRouteVisible] = useState(false);
 
   const plan = useQuery({ queryKey: ["plan", id], queryFn: () => api.plan(id) });
   const course = useQuery({ queryKey: ["course", id], queryFn: () => api.course(id) });
@@ -28,6 +33,18 @@ export default function Course() {
   const diffs = useQuery({ queryKey: ["diffs", id], queryFn: () => api.diffs(id) });
   const provenance = useQuery({ queryKey: ["provenance", id], queryFn: () => api.provenance(id) });
   const mastery = useQuery({ queryKey: ["mastery", id], queryFn: () => api.mastery(id) });
+
+  useEffect(() => {
+    setRouteVisible(false);
+    const target = routeRef.current;
+    if (!target) return;
+    if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setRouteVisible(true); return; }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) { setRouteVisible(true); observer.disconnect(); }
+    }, { threshold: 0.01 });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [id, stages.data?.stages.length]);
 
   const upload = useMutation({
     mutationFn: async (selected: File[]) => {
@@ -125,32 +142,36 @@ export default function Course() {
   const hasDiffs = Boolean(diffs.data?.length);
 
   if (plan.isLoading || stages.isLoading) {
-    return <p className="p-8 text-center text-sm text-slate-400">加载中…</p>;
+    return <p className="p-8 text-center text-sm text-slate-400">{t("加载中…")}</p>;
   }
   if (plan.isError) {
-    return <p className="p-8 text-center text-sm text-red-500">课程不存在</p>;
+    return <p className="p-8 text-center text-sm text-red-500">{t("课程不存在")}</p>;
   }
 
   return (
-    <div className="mx-auto flex min-h-full max-w-[430px] flex-col bg-slate-50 lg:max-w-none">
-      <header className="mx-auto w-full max-w-[1180px] px-5 pb-2 pt-7 lg:px-8 lg:pt-5">
-        <button onClick={() => navigate("/")} className="text-sm text-slate-400">
-          ← 首页
-        </button>
-        <p className="mt-3 text-[11px] tracking-[0.2em] text-slate-400">学习总览</p>
+    <div className="course-overview mx-auto flex min-h-full max-w-[430px] flex-col bg-slate-50 lg:max-w-none">
+      <header className="course-overview-header mx-auto w-full max-w-[1180px] px-5 pb-2 pt-7 lg:px-8 lg:pt-5">
+        <p className="mt-3 text-[11px] tracking-[0.2em] text-slate-400">{t("学习总览")}</p>
+        <div className="course-overview-title-row">
         <h1 className="mt-1 flex flex-wrap items-baseline gap-x-2 text-2xl font-semibold text-slate-900 lg:text-[28px]">
           {course.data?.subject ?? "学习通道"}
           <span className="text-sm font-normal text-slate-400">
-            {course.data?.goal_type}
+          {course.data?.goal_type ? t(course.data.goal_type) : ""}
           </span>
         </h1>
+        <nav className="course-overview-nav" aria-label={t("主页面")}>
+          <button type="button" onClick={() => navigate("/")}>{t("首页")}</button>
+          <button type="button" onClick={() => navigate(`/courses/${id}/analytics`)}>{t("学情地图")}</button>
+        </nav>
+        </div>
+        <div className="course-overview-brief">
         {goal.data?.acceptance && (
-          <p className="mt-1 max-w-2xl text-xs text-slate-500">验收：{goal.data.acceptance}</p>
+          <p className="course-overview-acceptance"><span>{t("验收目标")}</span>{t(goal.data.acceptance)}</p>
         )}
-        <p className="mt-1 text-xs text-slate-500">{plan.data!.budget_note}</p>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-          <span>内容模式</span>
-          <div className="inline-flex rounded-full border border-slate-200 bg-white p-0.5">
+        <p className="course-overview-budget-note">{(() => { const match = plan.data!.budget_note.match(/内容至少需要\s*(\d+)\s*天，你给了\s*(\d+)\s*天预算/); return match ? <><span className="course-time-label">{t("时间安排")}</span><span className="course-time-figure"><strong>{match[1]}</strong> {t("天")} <em>{t("完成内容至少")}</em></span><span className="course-time-divider" aria-hidden="true" /><span className="course-time-figure"><strong>{match[2]}</strong> {t("天")} <em>{t("学习预算")}</em></span><small>{t("留出复习与补救时间")}</small></> : t(plan.data!.budget_note); })()}</p>
+        <div className="course-overview-mode-row">
+          <span className="course-overview-mode-label">{t("内容模式")}</span>
+          <div className={`course-overview-mode-switch ${(course.data?.learning_mode ?? "source") === "assist" ? "is-assist" : ""}`}>
             {(["source", "assist"] as const).map((mode) => {
               const active = (course.data?.learning_mode ?? "source") === mode;
               return (
@@ -159,48 +180,49 @@ export default function Course() {
                   type="button"
                   disabled={setMode.isPending}
                   onClick={() => !active && setMode.mutate(mode)}
-                  className={`rounded-full px-2.5 py-1 text-[11px] disabled:opacity-50 ${active ? "bg-slate-900 text-white" : "text-slate-500"}`}
+                  className={`course-overview-mode-option ${active ? "is-active" : ""}`}
                 >
-                  {mode === "source" ? "资料优先" : "AI 增强"}
+                  {mode === "source" ? t("资料优先") : t("AI 增强")}
                 </button>
               );
             })}
           </div>
-          <span>
+          <span className="course-overview-mode-help">
             {course.data?.learning_mode === "assist"
-              ? "AI 参与讲义与变体题（只影响之后新生成内容）"
-              : "原文摘录 + 规则题，可随时切到增强（只影响之后新生成内容）"}
+              ? t("AI 参与讲义与变体题（只影响之后新生成内容）")
+              : t("原文摘录 + 规则题，可随时切到增强（只影响之后新生成内容）")}
           </span>
         </div>
         {provenance.data && (
-          <p className="mt-1.5 text-[11px] text-slate-400">
-            证据 {provenance.data.evidence_count} 条 · 讲解/卡片：原文与规则 {provenance.data.content.rules ?? 0}、AI {(provenance.data.content.llm ?? 0)} · 练习：规则 {provenance.data.questions.rules ?? 0}、AI {provenance.data.questions.llm ?? 0}
+          <p className="course-overview-evidence">
+            {t("证据")} {provenance.data.evidence_count} {t("条")} · {t("讲解/卡片：原文与规则")} {provenance.data.content.rules ?? 0}, AI {(provenance.data.content.llm ?? 0)} · {t("练习：规则")} {provenance.data.questions.rules ?? 0}, AI {provenance.data.questions.llm ?? 0}
           </p>
         )}
+        </div>
       </header>
 
       <main className="mx-auto w-full max-w-[1180px] flex-1 px-5 pb-6 lg:px-8">
         <OfflineBanner />
         {plan.data!.concepts.length === 0 && (
           <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-800">
-            这门课还没有知识点。
+            {t("这门课还没有知识点。")}
             {resources.data?.length
-              ? "资料已收到并解析为证据块，但自动生成知识点与关卡尚未接入。"
-              : "请先在“我的资料”里上传 PPT / PDF / 视频，或直接输入文字资料。"}
+              ? t("资料已收到并解析为证据块，但自动生成知识点与关卡尚未接入。")
+              : t("请先在“我的资料”里上传 PPT / PDF / 视频，或直接输入文字资料。")}
           </section>
         )}
         <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col gap-4">
-            <section className="rounded-2xl border border-slate-200 bg-white p-4">
+            <section className="course-overview-budget rounded-2xl border border-slate-200 bg-white p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-baseline gap-2">
-                  <span className="text-xs text-slate-500">学习预算</span>
+                  <span className="text-xs text-slate-500">{t("学习预算")}</span>
                   <span className="text-lg font-semibold text-slate-900">
-                    {plan.data!.budget_minutes} 分钟
+                  {plan.data!.budget_minutes} {t("分钟")}
                   </span>
                 </div>
                 <span className="rounded-full bg-slate-50 px-2.5 py-1 text-[11px] text-slate-500">
-                  内容安排 {plan.data!.planned_minutes} 分钟
+                  {t("内容安排")} {plan.data!.planned_minutes} {t("分钟")}
                 </span>
               </div>
               <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
@@ -212,11 +234,11 @@ export default function Course() {
                 />
               </div>
               <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">
-                <span>可用 {plan.data!.usable_minutes} 分钟，其余留给复习与补救</span>
+                <span>{t("可用")} {plan.data!.usable_minutes} {t("分钟")} · {t("其余留给复习与补救")}</span>
                 {today.data && (
                   <span className={today.data.exhausted ? "text-amber-700" : undefined}>
-                    今日已用 {today.data.used_minutes}/{today.data.daily_minutes} 分钟
-                    {today.data.exhausted ? " · 明天从断点继续" : ""}
+                    {t("今日已用")} {today.data.used_minutes}/{today.data.daily_minutes} {t("分钟")}
+                    {today.data.exhausted ? ` · ${t("明天从断点继续")}` : ""}
                   </span>
                 )}
                 {!!reviews.data?.due.length && (
@@ -224,41 +246,45 @@ export default function Course() {
                     onClick={() => navigate(`/courses/${id}/reviews`)}
                     className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-800 hover:bg-amber-100"
                   >
-                    今天有 {reviews.data.due.length} 道到期复习题 →
+                    {t("今天有")} {reviews.data.due.length} {t("道到期复习题")} →
                   </button>
                 )}
               </div>
               {!!today.data?.plan?.length && (
-                <div className="mt-3 rounded-xl bg-slate-50 px-3 py-2.5">
-                  <p className="text-[11px] font-medium text-slate-600">今天建议先学</p>
-                  <div className="mt-1.5 space-y-1">
+                <div className="course-overview-today mt-3 rounded-xl bg-slate-50 px-3 py-2.5">
+                  <p className="course-overview-today-title">{t("今日目标")} <strong>{today.data.plan.slice(0, 4).length} {t("步")}</strong></p>
+                  <div className="course-overview-today-steps mt-1.5 space-y-1">
                     {today.data.plan.slice(0, 4).map((item, index) => (
-                      <p
+                      <div
                         key={`${item.stage_id}-${index}`}
-                        className="truncate text-[11px] text-slate-500"
+                        className="course-overview-today-step"
                       >
-                        {index + 1}. {item.concept_name} · {item.title} · 约 {item.minutes} 分钟
-                      </p>
+                        <span className="course-overview-today-number">{index + 1}</span><span className="course-overview-today-copy"><strong>{item.concept_name}</strong><span title={item.title}>{item.title}</span></span><small>{t("约")} {item.minutes} {t("分钟")}</small>
+                      </div>
                     ))}
                   </div>
                 </div>
               )}
             </section>
 
-            <section>
+            <section className="course-overview-stages">
               <div className="mb-2 flex items-center justify-between px-1">
-                <h2 className="text-sm font-medium text-slate-700">关卡</h2>
+                <h2 className="text-sm font-medium text-slate-700">{t("关卡")}</h2>
                 <span className="text-[11px] text-slate-400">
-                  已完成 {done}/{stages.data!.stages.length}
+                  {t("已完成")} {done}/{stages.data!.stages.length}
                 </span>
               </div>
-              <div className="grid gap-2 xl:grid-cols-2 xl:max-h-[560px] xl:overflow-y-auto xl:pr-1">
-                {stages.data!.stages.map((stage) => (
+              <div ref={routeRef} className={`course-overview-route ${routeVisible ? "is-visible" : ""}`}>
+                <svg className="course-overview-route-line" viewBox={`0 0 100 ${stages.data!.stages.length * 100}`} preserveAspectRatio="none" aria-hidden="true">
+                  <path pathLength="1000" d={stages.data!.stages.map((_, index) => index === 0 ? "M 23 50" : `C ${index % 2 ? 23 : 77} ${index * 100 - 12}, ${index % 2 ? 77 : 23} ${index * 100 + 12}, ${index % 2 ? 77 : 23} ${index * 100 + 50}`).join(" ")} />
+                </svg>
+                {stages.data!.stages.map((stage, index) => (
                   <button
                     key={stage.stage_id}
                     disabled={enterStage.isPending}
+                    style={{ animationDelay: `${index * 110}ms` }}
                     onClick={() => enterStage.mutate(stage.stage_id)}
-                    className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition disabled:cursor-wait disabled:opacity-60 ${
+                    className={`course-overview-stage ${index % 2 ? "route-right" : "route-left"} flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition disabled:cursor-wait disabled:opacity-60 ${
                       stage.status === "current"
                         ? "border-blue-600 bg-blue-50"
                         : stage.status === "done"
@@ -267,18 +293,18 @@ export default function Course() {
                     }`}
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-slate-900">
-                        {stage.order + 1}. {stage.concept_name}
+                      <p className="course-stage-title truncate text-sm font-medium text-slate-900">
+                        <span className="course-stage-number">{stage.order + 1}</span>{stage.concept_name}
                       </p>
                       <p className="mt-0.5 text-[11px] text-slate-500">
-                        {stage.done_cards}/{stage.total_cards} 张卡 · 约 {stage.est_minutes} 分钟
+                        {stage.done_cards}/{stage.total_cards} {t("张卡")} · {t("约")} {stage.est_minutes} {t("分钟")}
                         {(stage.mastery_evidence ?? 0) > 0 && stage.mastery_probability != null
                           ? ` · BKT ${Math.round(stage.mastery_probability * 100)}%`
                           : ""}
                       </p>
                     </div>
                     <span
-                      className={`shrink-0 whitespace-nowrap text-[11px] ${
+                      className={`course-stage-state shrink-0 whitespace-nowrap text-[11px] ${
                         stage.needs_retest || stage.qa_focus
                           ? "text-amber-700"
                           : stage.status === "done"
@@ -289,14 +315,14 @@ export default function Course() {
                       }`}
                     >
                       {stage.needs_retest
-                        ? "待复测"
+                        ? t("待复测")
                         : stage.qa_focus
-                          ? "提问待检测"
+                          ? t("提问待检测")
                           : stage.status === "done"
-                            ? "已完成"
+                            ? t("已完成")
                             : stage.status === "current"
-                              ? "继续"
-                              : "可学习"}
+                              ? t("继续")
+                              : t("可学习")}
                     </span>
                   </button>
                 ))}
@@ -305,13 +331,16 @@ export default function Course() {
           </div>
 
           <div className="flex min-w-0 flex-col gap-4">
+            {mastery.data && Object.keys(mastery.data.dimensions ?? {}).length > 0 && (
+              <CourseRadar courseId={id} dimensions={mastery.data.dimensions} />
+            )}
             {hasDiffs && (
-              <section className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5">
-                <h2 className="text-sm font-medium text-amber-900">来源差异</h2>
+              <section className="course-overview-diffs rounded-2xl border border-amber-200 bg-amber-50 p-3.5">
+                <h2 className="text-sm font-medium text-amber-900">{t("来源差异")}</h2>
                 <div className="mt-2 space-y-1.5">
                   {diffs.data!.map((d, i) => (
                     <p key={i} className="text-[11px] leading-5 text-amber-800">
-                      「{d.concept_name}」出现在：{d.values.join("、")}；未出现在：
+                      「{d.concept_name}」{t("出现在：")}{d.values.join("、")}；{t("未出现在：")}
                       {d.sources.join("、")}
                     </p>
                   ))}
@@ -319,16 +348,13 @@ export default function Course() {
               </section>
             )}
 
-            {mastery.data && Object.keys(mastery.data.dimensions ?? {}).length > 0 && (
-              <CourseRadar courseId={id} dimensions={mastery.data.dimensions} />
-            )}
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-4">
+            <section className="course-overview-materials rounded-2xl border border-slate-200 bg-white p-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-medium text-slate-700">我的资料</h2>
+                  <h2 className="text-sm font-medium text-slate-700">{t("我的资料")}</h2>
                   <p className="mt-0.5 text-[11px] text-slate-400">
-                    {resources.data?.length ? `${resources.data.length} 份资料` : "还没有上传资料"}
+                    {resources.data?.length ? `${resources.data.length} ${t("份资料")}` : t("还没有上传资料")}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -337,10 +363,10 @@ export default function Course() {
                     onClick={() => setTextOpen((value) => !value)}
                     className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-600"
                   >
-                    {textOpen ? "收起文字输入" : "输入文字资料"}
+                    {textOpen ? t("收起文字输入") : t("输入文字资料")}
                   </button>
                   <label className="shrink-0 cursor-pointer rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] text-white">
-                    {upload.isPending ? uploadProgress || "解析中…" : "上传资料"}
+                    {upload.isPending ? uploadProgress || t("解析中…") : t("上传资料")}
                     <input
                       type="file"
                       multiple
@@ -361,12 +387,12 @@ export default function Course() {
                     <input
                       value={textTitle}
                       onChange={(e) => setTextTitle(e.target.value)}
-                      placeholder="资料标题（可选，例如：条件概率笔记）"
+                      placeholder={t("资料标题（可选，例如：条件概率笔记）")}
                       maxLength={80}
                       className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-slate-500"
                     />
                     <span className="text-[10px] text-slate-400">
-                      支持 “# 标题”、第1章、1.1 自动分节
+                      {t("支持 “# 标题”、第1章、1.1 自动分节")}
                     </span>
                   </div>
                   <textarea
@@ -374,18 +400,18 @@ export default function Course() {
                     onChange={(e) => setTextBody(e.target.value)}
                     rows={5}
                     maxLength={200000}
-                    placeholder={"粘贴文字资料，例如：\n# 条件概率\n\n条件概率公式与乘法公式……"}
+                    placeholder={t("粘贴文字资料，例如：\n# 条件概率\n\n条件概率公式与乘法公式……")}
                     className="mt-2 w-full resize-y rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs leading-5 outline-none focus:border-slate-500"
                   />
                   <div className="mt-2 flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-400">{textBody.trim().length} 字</span>
+                    <span className="text-[11px] text-slate-400">{textBody.trim().length} {t("字")}</span>
                     <button
                       type="button"
                       onClick={() => addText.mutate()}
                       disabled={!textBody.trim() || addText.isPending}
                       className="rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] text-white disabled:opacity-40"
                     >
-                      {addText.isPending ? "解析中…" : "加入资料"}
+                      {addText.isPending ? t("解析中…") : t("加入资料")}
                     </button>
                   </div>
                 </div>
@@ -399,25 +425,25 @@ export default function Course() {
                           {r.title}
                           {r.authority === "syllabus" && (
                             <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">
-                              考纲优先
+                              {t("考纲优先")}
                             </span>
                           )}
                         </span>
                         <span className="shrink-0 text-slate-400">
                           {r.available === false
-                            ? "不可用"
+                            ? t("不可用")
                             : r.kind === "video"
-                              ? "视频"
+                              ? t("视频")
                               : r.kind === "txt"
-                                ? `文字 · ${r.evidences} 段`
-                                : `${r.evidences} 段`}
+                                ? `${t("文字")} · ${r.evidences} ${t("段")}`
+                                : `${r.evidences} ${t("段")}`}
                         </span>
                       </div>
                     </div>
                   ))
                 ) : (
                   <p className="text-xs leading-5 text-slate-400">
-                    还没有上传。传一份考纲或课件，系统会提取证据并更新关卡。
+                    {t("还没有上传。传一份考纲或课件，系统会提取证据并更新关卡。")}
                   </p>
                 )}
               </div>
@@ -434,10 +460,10 @@ export default function Course() {
           disabled={nextStage.isPending || !current}
           className="w-full rounded-xl bg-slate-900 py-3 text-base font-medium text-white disabled:opacity-40"
         >
-          {nextStage.isPending ? "正在选关…" : "继续学习"}
+          {nextStage.isPending ? t("正在选关…") : t("继续学习")}
         </button>
         {nextStage.isError && (
-          <p className="mt-2 text-center text-[11px] text-red-500">选关失败，请稍后重试</p>
+          <p className="mt-2 text-center text-[11px] text-red-500">{t("选关失败，请稍后重试")}</p>
         )}
       </div>
     </div>

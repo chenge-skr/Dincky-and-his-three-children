@@ -91,7 +91,7 @@ function MetricCard({
   );
 }
 
-function markdown(report: ReportInfo) {
+export function markdown(report: ReportInfo) {
   const lines = [
     `# ${report.subject} 学习报告`,
     "",
@@ -209,9 +209,7 @@ export default function Report() {
     <div className="min-h-full bg-slate-50 print:bg-white">
       <div className="report-page mx-auto max-w-[1180px] px-5 pb-14 pt-8 lg:px-8">
         <div className="report-actions flex flex-wrap items-center justify-between gap-3">
-          <button onClick={() => navigate(`/courses/${id}`)} className="text-sm text-slate-400">
-            ← 返回学习总览
-          </button>
+          <button onClick={() => navigate(`/courses/${id}`)} className="text-sm text-slate-400">← 返回学习总览</button>
           <div className="flex gap-2">
             <button
               onClick={download}

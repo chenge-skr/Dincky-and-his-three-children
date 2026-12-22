@@ -1,22 +1,55 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { IntakeResult, Mode } from "../api/types";
 import { usePrefs } from "../prefs";
+import OdometerStepper from "../components/OdometerStepper";
+import "./Home.css";
+
+function CourseGlobe({ courses, onSelect }: { courses: { id: number; subject: string }[]; onSelect: (id: number) => void }) {
+  const [angle, setAngle] = useState(0);
+  const drag = useRef<{ x: number; angle: number; moved: boolean } | null>(null);
+  useEffect(() => {
+    const timer = window.setInterval(() => { if (!drag.current) setAngle((value) => (value + .3) % 360); }, 30);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <div className="home-globe-wrap">
+    <div className="home-globe-scene" onPointerDown={(event) => { if ((event.target as HTMLElement).closest('button')) return; drag.current = { x: event.clientX, angle, moved: false }; event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={(event) => { if (!drag.current) return; const distance = event.clientX - drag.current.x; if (Math.abs(distance) > 3) drag.current.moved = true; setAngle(drag.current.angle + distance * .65); }} onPointerUp={() => { window.setTimeout(() => { drag.current = null; }, 0); }} onPointerCancel={() => { drag.current = null; }}>
+      <div className="home-globe-sphere" style={{ backgroundPositionX: `${angle * 1.3}px` }} aria-hidden="true"><span className="home-globe-continent one"/><span className="home-globe-continent two"/><span className="home-globe-continent three"/></div>
+      {courses.map((course, index) => { const theta = ((index * 360 / courses.length + angle) % 360 + 360) % 360; const rad = theta * Math.PI / 180; const depth = Math.cos(rad); if (depth < .86) return null; const x = 50 + Math.sin(rad) * 37; const y = 48 + Math.sin(index * 2.4) * 27; return <button key={course.id} type="button" className="home-globe-pin" style={{ left: `${x}%`, top: `${y}%`, opacity: .45 + depth * .55, zIndex: Math.round(depth * 10) }} onClick={() => { if (!drag.current?.moved) onSelect(course.id); }} title={course.subject}><span className="home-globe-pin-dot"/><span className="home-globe-pin-label">{course.subject}</span></button>; })}
+    </div>
+  </div>;
+}
 
 const MODES: { key: Mode; name: string; desc: string }[] = [
   { key: "fast", name: "速成", desc: "只学高频考点与必要先修" },
   { key: "steady", name: "稳扎稳打", desc: "覆盖全部必学点，两道题过关" },
   { key: "deep", name: "厚积薄发", desc: "全部知识点 + 1.2 倍练习与更多复习" },
 ];
+const HOME_LINES = ["今天想学点什么？", "不积跬步，无以至千里。", "下一关，从现在开始。", "每天一点，走得更远。"];
 
 // 建课选项的中文name/desc经 t() 翻译，保持字典 key 与原值一致。
 
 export default function Home() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { t } = usePrefs();
+  const { t, lang } = usePrefs();
+  const [lineIndex, setLineIndex] = useState(0);
+  const [lineLength, setLineLength] = useState(0);
+  const [linePhase, setLinePhase] = useState<"typing" | "hold" | "deleting" | "blink">("typing");
+  const currentLine = t(HOME_LINES[lineIndex]);
+  useEffect(() => { setLineIndex(0); setLineLength(0); setLinePhase("typing"); }, [lang]);
+  useEffect(() => {
+    const delay = linePhase === "typing" ? (lang === "zh" ? 120 : 52) : linePhase === "deleting" ? (lang === "zh" ? 65 : 28) : linePhase === "hold" ? 4000 : 850;
+    const timer = window.setTimeout(() => {
+      if (linePhase === "typing") { if (lineLength < currentLine.length) setLineLength(lineLength + 1); else setLinePhase("hold"); }
+      else if (linePhase === "hold") setLinePhase("deleting");
+      else if (linePhase === "deleting") { if (lineLength > 0) setLineLength(lineLength - 1); else setLinePhase("blink"); }
+      else { setLineIndex((value) => (value + 1) % HOME_LINES.length); setLinePhase("typing"); }
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [currentLine, lang, lineLength, linePhase]);
   const [params, setParams] = useSearchParams();
   const showForm = params.get("new") === "1";
 
@@ -30,7 +63,11 @@ export default function Home() {
   const [createProgress, setCreateProgress] = useState("");
   const [pendingCourseId, setPendingCourseId] = useState<number | null>(null);
   const [goal, setGoal] = useState("期末备考");
+  const [goalOpen, setGoalOpen] = useState(false);
+  const goalOpenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const goalCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [mode, setMode] = useState<Mode>("steady");
+  const [modeDrag, setModeDrag] = useState(1);
   const [learningMode, setLearningMode] = useState<"source" | "assist">("source");
   const [days, setDays] = useState(7);
   const [minutes, setMinutes] = useState(30);
@@ -41,6 +78,9 @@ export default function Home() {
   const [parseError, setParseError] = useState("");
 
   const packs = useQuery({ queryKey: ["packs"], queryFn: () => api.packs() });
+  const courses = useQuery({ queryKey: ["courses"], queryFn: () => api.courses() });
+  const lastCourseId = Number(window.localStorage.getItem("last-course-id"));
+  const mapCourseId = courses.data?.find((course) => course.id === lastCourseId)?.id ?? courses.data?.[0]?.id;
   const openForm = () => setParams({ new: "1" });
 
   const addFiles = (selected: File[]) => {
@@ -155,15 +195,16 @@ export default function Home() {
   });
 
   return (
-    <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4 pb-4 pt-10">
+    <div className={`home-page mx-auto flex min-h-full max-w-3xl flex-col px-4 pb-4 pt-10 ${showForm ? "is-creating" : ""}`}>
       {!showForm ? (
         <div className="flex flex-1 flex-col items-center justify-center text-center">
-          <h1 className="text-2xl font-semibold text-slate-900">{t("今天想学点什么？")}</h1>
+          {courses.data && courses.data.length > 0 && <CourseGlobe courses={courses.data} onSelect={(courseId) => navigate(`/courses/${courseId}`)} />}
+          <h1 className="home-typewriter text-2xl font-semibold text-slate-900" aria-label={currentLine}><span aria-hidden="true">{currentLine.slice(0, lineLength)}</span><span className={`home-typewriter-cursor ${linePhase === "blink" ? "is-blinking" : ""}`} aria-hidden="true" /></h1>
           <p className="mt-2 text-sm text-slate-500">
             {t("给我目标和时间，我把资料编成一关一关的短课。")}
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-2">
-              {packs.data?.map((p) => (
+              {packs.data?.filter((p) => !["汇编语言", "概率论"].includes(p.subject)).map((p) => (
                 <button
                   key={p.id}
                   onClick={() => {
@@ -182,10 +223,10 @@ export default function Home() {
           </div>
         </div>
       ) : (
-        <div className="flex-1 space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="rounded-full bg-slate-900 px-3 py-1 text-[11px] text-white">{t("新主题")}</span>
-            <button
+        <div className="home-new-form flex-1 space-y-4">
+          <div className="home-new-header flex items-center justify-between">
+            <div><span className="home-new-kicker">{t("新学习计划")}</span><h1>{t("新主题")}</h1></div>
+            <div className="home-new-actions"><button
               onClick={() => {
                 setParams({});
                 setIntake(null);
@@ -196,8 +237,8 @@ export default function Home() {
               }}
               className="text-xs text-slate-400"
             >
-              {t("取消")}
-            </button>
+              {t("首页")}
+            </button><button type="button" disabled={!mapCourseId} onClick={() => mapCourseId && navigate(`/courses/${mapCourseId}/analytics`)}>{t("学情地图")}</button></div>
           </div>
 
           {intake && (
@@ -259,6 +300,7 @@ export default function Home() {
             </div>
           )}
 
+          <div className="home-form-pair">
           <label className="block rounded-2xl border border-slate-200 bg-white p-4">
             <span className="text-xs font-medium text-slate-500">{t("学什么")}</span>
             <input
@@ -270,47 +312,29 @@ export default function Home() {
             />
           </label>
 
-          <label className="block rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="home-goal-field rounded-2xl border border-slate-200 bg-white p-4" onMouseEnter={() => { if (goalCloseTimer.current) clearTimeout(goalCloseTimer.current); goalOpenTimer.current = setTimeout(() => setGoalOpen(true), 120); }} onMouseLeave={() => { if (goalOpenTimer.current) clearTimeout(goalOpenTimer.current); goalCloseTimer.current = setTimeout(() => setGoalOpen(false), 300); }} onKeyDown={(event) => { if (event.key === 'Escape') setGoalOpen(false); }}>
             <span className="text-xs font-medium text-slate-500">{t("学到什么程度")}</span>
-            <select
-              className="mt-1 w-full bg-transparent text-base outline-none"
-              value={goal}
-              onChange={(e) => setGoal(e.target.value)}
-            >
-              <option value="期末备考">{t("期末备考")}</option>
-              <option value="考研">{t("考研")}</option>
-              <option value="补基础">{t("补基础")}</option>
-              <option value="就业">{t("就业")}</option>
-            </select>
-          </label>
+            <button type="button" className="home-goal-trigger" aria-expanded={goalOpen} onClick={() => setGoalOpen((value) => !value)} onFocus={() => setGoalOpen(true)}>{t(goal)}<span aria-hidden="true">⌄</span></button>
+            <div className={`home-goal-menu ${goalOpen ? 'is-open' : ''}`} role="listbox" aria-label="学习目标">
+              {["期末备考", "考研", "补基础", "就业"].map((option) => <button type="button" role="option" aria-selected={goal === option} key={option} onMouseEnter={() => setGoal(option)} onFocus={() => setGoal(option)} onClick={() => { setGoal(option); setGoalOpen(false); }}>{t(option)}</button>)}
+            </div>
+          </div>
 
-          <section>
+          </div>
+
+          <div className="home-form-pair home-choice-pair"><section>
             <p className="mb-2 px-1 text-xs font-medium text-slate-500">{t("用哪种强度")}</p>
-            <div className="space-y-2">
-              {MODES.map((item) => {
-                const active = mode === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    onClick={() => setMode(item.key)}
-                    className={`w-full rounded-2xl border p-4 text-left transition ${
-                      active ? "border-blue-600 bg-blue-50" : "border-slate-200 bg-white"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-base font-medium text-slate-900">{t(item.name)}</span>
-                      {active && <span className="text-xs text-blue-600">{t("已选")}</span>}
-                    </div>
-                    <p className="mt-1 text-xs text-slate-500">{t(item.desc)}</p>
-                  </button>
-                );
-              })}
+            <div className="home-mode-meter" onMouseMove={(event) => { const rect = event.currentTarget.getBoundingClientRect(); const value = Math.max(0, Math.min(2, ((event.clientX - rect.left) / rect.width) * 2)); setModeDrag(value); setMode(MODES[Math.round(value)].key); }} onMouseLeave={() => setModeDrag(MODES.findIndex((item) => item.key === mode))}>
+              <div className="home-mode-bars" aria-hidden="true">{Array.from({length: 31}, (_, index) => <i key={index} style={{ height: `${8 + 25 * Math.max(0, 1 - Math.abs(index / 15 - modeDrag) / .55)}px`, opacity: .35 + .65 * Math.max(0, 1 - Math.abs(index / 15 - modeDrag) / .8) }} />)}</div>
+              <input aria-label="学习强度" type="range" min="0" max="2" step="0.01" value={modeDrag} onChange={(event) => { const value = Number(event.target.value); setModeDrag(value); setMode(MODES[Math.round(value)].key); }} onPointerUp={() => setModeDrag(MODES.findIndex((item) => item.key === mode))} onKeyUp={() => setModeDrag(MODES.findIndex((item) => item.key === mode))} />
+              <div className="home-mode-labels">{MODES.map((item, index) => <button type="button" key={item.key} className={mode === item.key ? 'is-active' : ''} onClick={() => { setMode(item.key); setModeDrag(index); }}>{t(item.name)}</button>)}</div>
+              <p>{t(MODES.find((item) => item.key === mode)?.desc ?? '')}</p>
             </div>
           </section>
 
           <section>
             <p className="mb-2 px-1 text-xs font-medium text-slate-500">{t("内容方式")}</p>
-            <div className="grid grid-cols-2 gap-2">
+            <div className={`home-learning-switch ${learningMode === 'assist' ? 'is-assist' : ''}`}>
               {([
                 ["source", "资料优先", "原文摘录 + 规则题，无 Key 也能完整学习"],
                 ["assist", "AI 增强", "AI 精讲与变体题，引用仍须核验"],
@@ -319,7 +343,7 @@ export default function Home() {
                   key={key}
                   type="button"
                   onClick={() => setLearningMode(key)}
-                  className={`rounded-2xl border p-3 text-left transition ${learningMode === key ? "border-blue-600 bg-blue-50" : "border-slate-200 bg-white"}`}
+                  className={`home-learning-option ${learningMode === key ? "is-active" : ""}`}
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium text-slate-900">{t(name)}</span>
@@ -330,42 +354,18 @@ export default function Home() {
               ))}
             </div>
           </section>
-
-          <div className="grid grid-cols-2 gap-3">
-            <label className="rounded-2xl border border-slate-200 bg-white p-4">
-              <span className="text-xs font-medium text-slate-500">{t("多久学完（天）")}</span>
-              <input
-                type="number"
-                min={1}
-                className="mt-1 w-full text-base outline-none"
-                value={days}
-                onChange={(e) => setDays(Number(e.target.value) || 1)}
-              />
-            </label>
-            <label className="rounded-2xl border border-slate-200 bg-white p-4">
-              <span className="text-xs font-medium text-slate-500">{t("每天（分钟）")}</span>
-              <input
-                type="number"
-                min={5}
-                step={5}
-                className="mt-1 w-full text-base outline-none"
-                value={minutes}
-                onChange={(e) => setMinutes(Number(e.target.value) || 5)}
-              />
-            </label>
           </div>
 
-          <p className="px-1 text-xs leading-relaxed text-slate-400">
-            资料可以先不传；也可以上传文件或直接粘贴文字资料。系统会用预置课包与公开大纲匹配，自动整理知识点与关卡。
-          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <OdometerStepper value={days} onChange={setDays} min={1} max={99} label={t("多久学完")} unit={t("天")} decreaseLabel={t("减少学习天数")} increaseLabel={t("增加学习天数")} />
+            <OdometerStepper value={minutes} onChange={setMinutes} min={5} max={995} step={5} label={t("每天学习")} unit={t("分钟")} decreaseLabel={t("减少每日分钟")} increaseLabel={t("增加每日分钟")} />
+          </div>
 
-          <div className="block rounded-2xl border border-dashed border-slate-300 bg-white p-4">
-            <span className="text-xs font-medium text-slate-600">
-              上传你的资料（可选，可多选；支持常见学习资料格式和视频）
-            </span>
-            <p className="mt-1 text-[11px] leading-5 text-slate-400">
-              PDF / Word（doc、docx）/ PPT（ppt、pptx）/ Markdown / TXT / HTML / CSV / Excel（xls、xlsx）和视频均可；一次可选多个，也能分几次追加。
-            </p>
+          <p className="px-1 text-xs leading-relaxed text-slate-400">{t("资料可以先不传；也可以上传文件或直接粘贴文字资料。系统会用预置课包与公开大纲匹配，自动整理知识点与关卡。")}</p>
+
+          <div className="home-material-pair"><div className="home-material-card home-upload-card block rounded-2xl border border-dashed border-slate-300 bg-white p-4">
+            <div className="home-material-heading"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 16V9h18l8 8v22H10V16Z"/><path d="M28 9v8h8M17 26h12M17 31h14M17 36h8"/><path d="m5 17 4-4 4 4"/></svg><div><strong>{t("上传资料")}</strong><small>{t("课件、文档、表格或视频 · 可分次添加")}</small></div></div>
+            <label className="home-file-picker">
             <input
               type="file"
               multiple
@@ -374,20 +374,23 @@ export default function Home() {
                 addFiles(Array.from(e.target.files ?? []));
                 e.target.value = "";
               }}
-              className="mt-2 block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-xs file:text-white"
+              className="home-file-picker-input"
             />
+            <span className="home-file-picker-button">{t("选择文件")}</span>
+            <span className="home-file-picker-status">{files.length ? `${t("已选")} ${files.length} ${t("份资料")}` : t("未选择文件")}</span>
+            </label>
             {files.length > 0 && (
               <div className="mt-3">
                 <div className="flex items-center justify-between">
                   <p className="text-[11px] text-slate-500">
-                    已选 {files.length} 份资料，共 {(totalFileBytes / 1024 / 1024).toFixed(1)} MB
+                    {t("已选")} {files.length} {t("份资料")}，{t("共")} {(totalFileBytes / 1024 / 1024).toFixed(1)} MB
                   </p>
                   <button
                     type="button"
                     onClick={() => setFiles([])}
                     className="text-[11px] text-slate-400 hover:text-rose-500"
                   >
-                    清空
+                    {t("清空")}
                   </button>
                 </div>
                 <div className="mt-2 space-y-1.5">
@@ -405,7 +408,7 @@ export default function Home() {
                         onClick={() => removeFile(index)}
                         className="shrink-0 text-slate-400 hover:text-rose-500"
                       >
-                        移除
+                        {t("移除")}
                       </button>
                     </div>
                   ))}
@@ -414,17 +417,12 @@ export default function Home() {
             )}
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="text-xs font-medium text-slate-600">或者直接输入文字资料</span>
-              <span className="text-[11px] text-slate-400">
-                支持 “# 标题”、第1章、1.1 等结构自动分节
-              </span>
-            </div>
+          <div className="home-material-card home-notebook-card rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="home-material-heading"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 7h27v34H11zM17 7v34M7 13h8M7 21h8M7 29h8M7 37h8M22 16h10M22 22h10M22 28h7"/></svg><div><strong>{t("文字笔记")}</strong><small>{t("直接粘贴内容，按标题自动分节")}</small></div></div>
             <input
               value={textTitle}
               onChange={(e) => setTextTitle(e.target.value)}
-              placeholder="资料标题（可选，例如：条件概率笔记）"
+              placeholder={t("资料标题（可选，例如：条件概率笔记）")}
               maxLength={80}
               className="mt-2 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-slate-500"
             />
@@ -433,12 +431,12 @@ export default function Home() {
               onChange={(e) => setTextBody(e.target.value)}
               rows={5}
               maxLength={200000}
-              placeholder={"粘贴文字资料，例如：\n# 条件概率\n\n条件概率公式与乘法公式……\n\n# 全概率\n\n全概率公式……"}
+              placeholder={t("粘贴文字资料，例如：\n# 条件概率\n\n条件概率公式与乘法公式……\n\n# 全概率\n\n全概率公式……")}
               className="mt-2 w-full resize-y rounded-lg border border-slate-200 px-2.5 py-2 text-xs leading-5 outline-none focus:border-slate-500"
             />
             <div className="mt-2 flex items-center justify-between gap-2">
               <span className="text-[11px] text-slate-400">
-                {textBody.trim().length} 字
+                {textBody.trim().length} {t("字")}
               </span>
               <button
                 type="button"
@@ -446,7 +444,7 @@ export default function Home() {
                 disabled={!textBody.trim()}
                 className="rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] text-white disabled:opacity-40"
               >
-                添加为文字资料
+                {t("添加为文字资料")}
               </button>
             </div>
             {textMaterials.length > 0 && (
@@ -460,7 +458,7 @@ export default function Home() {
                       {item.title}
                     </span>
                     <span className="shrink-0 text-slate-400">
-                      {item.text.length} 字
+                      {item.text.length} {t("字")}
                     </span>
                     <button
                       type="button"
@@ -469,12 +467,14 @@ export default function Home() {
                       }
                       className="shrink-0 text-slate-400 hover:text-rose-500"
                     >
-                      移除
+                      {t("移除")}
                     </button>
                   </div>
                 ))}
               </div>
             )}
+          </div>
+
           </div>
 
           {create.isError && (
@@ -485,7 +485,7 @@ export default function Home() {
         </div>
       )}
 
-      <div className="sticky bottom-0 mt-4 bg-slate-50/95 pt-3">
+      <div className="sticky bottom-3 mt-2 bg-slate-50/95 pt-3">
         {!showForm ? (
           <form
             onSubmit={(e) => {

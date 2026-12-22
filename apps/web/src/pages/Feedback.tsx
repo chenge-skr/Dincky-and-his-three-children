@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { FeedbackType } from "../api/types";
 import { usePrefs } from "../prefs";
+import "./Preferences.css";
 
 const CLIENT_KEY = "learning-channel-client-id";
 const MAX_IMAGES = 3;
@@ -112,13 +113,13 @@ export default function Feedback() {
   const canSubmit = content.trim().length > 0 && !submit.isPending;
 
   return (
-    <div className="mx-auto min-h-full max-w-[720px] bg-slate-50 px-5 pt-8 pb-16">
+    <div className="prefs-page feedback-page mx-auto min-h-full max-w-[820px] bg-slate-50 px-5 pt-8 pb-16">
       <h1 className="text-2xl font-semibold text-slate-900">{t("意见反馈")}</h1>
       <p className="mt-1 text-xs leading-6 text-slate-500">
         {t("遇到问题或有点子？告诉我们，帮助把学习通道做得更好。")}
       </p>
 
-      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+      <section className="feedback-compose mt-6 rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="text-sm font-medium text-slate-800">{t("反馈类型")}</h2>
         <div className="mt-3 grid grid-flow-col auto-cols-fr gap-2">
           {TYPES.map((item) => {
@@ -218,7 +219,7 @@ export default function Feedback() {
         </button>
       </section>
 
-      <section className="mt-8">
+      <section className="feedback-history mt-8">
         <h2 className="text-base font-medium text-slate-900">{t("我的反馈")}</h2>
         <p className="mt-1 text-xs text-slate-500">
           {t("只有你能看到自己提交的反馈（按本机匿名标识区分）。")}

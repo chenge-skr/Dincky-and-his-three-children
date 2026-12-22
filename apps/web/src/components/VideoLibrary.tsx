@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import VideoPlayer from "./VideoPlayer";
+import { usePrefs } from "../prefs";
 
 const LABEL = { unindexed: "未分析", queued: "待分析", processing: "分析中", ready: "证据就绪", partial: "部分证据就绪", failed: "分析失败" };
 const PHASE: Record<string, string> = { waiting: "排队", probe: "检查视频", scan_audio: "低频扫描 / 字幕", adaptive_frames: "自适应抽帧", multimodal_encoding: "多模态编码", structured_vision: "公式与图表解析", alignment: "时空证据图", video_curriculum: "生成教学关卡", published: "完成" };
 
 export default function VideoLibrary({ courseId }: { courseId: number }) {
+  const { t } = usePrefs();
   const client = useQueryClient();
   const [openId, setOpenId] = useState<number | null>(null);
   const videos = useQuery({
@@ -28,7 +30,7 @@ export default function VideoLibrary({ courseId }: { courseId: number }) {
   });
   if (!videos.data?.length) return null;
   return <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
-    <p className="text-xs font-medium text-slate-700">课件视频</p>
+    <p className="text-xs font-medium text-slate-700">{t("课件视频")}</p>
     {videos.data.map((video) => {
       const status = video.index_status ?? "unindexed";
       const busy = status === "queued" || status === "processing";
@@ -37,9 +39,9 @@ export default function VideoLibrary({ courseId }: { courseId: number }) {
       return <div key={video.resource_id} className="rounded-lg border border-slate-200 p-3">
         <div className="flex items-center justify-between gap-2">
           <button onClick={() => setOpenId(openId === video.resource_id ? null : video.resource_id)} className="min-w-0 truncate text-left text-xs font-medium text-slate-800">{video.title} {openId === video.resource_id ? "▴" : "▾"}</button>
-          <span className={`shrink-0 text-[11px] ${busy ? "text-blue-600" : status === "failed" || status === "partial" ? "text-amber-700" : "text-slate-500"}`}>{uploaded ? LABEL[status] : "视频"}</span>
+          <span className={`shrink-0 text-[11px] ${busy ? "text-blue-600" : status === "failed" || status === "partial" ? "text-amber-700" : "text-slate-500"}`}>{t(uploaded ? LABEL[status] : "视频")}</span>
         </div>
-        {busy && <p className="mt-1 text-[11px] text-slate-400">{PHASE[video.index_phase ?? ""] ?? "处理中"}</p>}
+        {busy && <p className="mt-1 text-[11px] text-slate-400">{t(PHASE[video.index_phase ?? ""] ?? "处理中")}</p>}
         {uploaded && (status === "ready" || status === "partial") && <p className="mt-1 text-[11px] text-slate-500">
           {metrics.coarse_frames ?? 0} 候选 → {metrics.selected_frames ?? 0} 帧 · {metrics.segments ?? 0} 片段 · {video.cue_count} 字幕 · {metrics.ocr_regions ?? 0} 画面区域
         </p>}

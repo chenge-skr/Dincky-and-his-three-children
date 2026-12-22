@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { usePrefs } from "../prefs";
 
 /**
  * 学习时长热力图（类似 GitHub contribution graph）
@@ -27,9 +28,10 @@ function classify(minutes: number): number {
   return 0;
 }
 
-const DOW = ["日", "一", "二", "三", "四", "五", "六"];
+const DOW = ["一", "二", "三", "四", "五", "六", "日"];
 
 export default function StudyHeatmap({ days, weeks = 16 }: Props) {
+  const { t, lang } = usePrefs();
   // 构建 date → minutes 索引
   const lookup = useMemo(() => {
     const m = new Map<string, number>();
@@ -41,9 +43,9 @@ export default function StudyHeatmap({ days, weeks = 16 }: Props) {
   const matrix = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    // 对齐到周日
+    // 对齐到周一
     const anchor = new Date(today);
-    anchor.setDate(today.getDate() - today.getDay());
+    anchor.setDate(today.getDate() - ((today.getDay() + 6) % 7) - (weeks - 1) * 7);
     const cols: { date: string; minutes: number; level: number }[][] = [];
     for (let w = 0; w < weeks; w++) {
       const col: { date: string; minutes: number; level: number }[] = [];
@@ -81,22 +83,6 @@ export default function StudyHeatmap({ days, weeks = 16 }: Props) {
     return labels;
   }, [matrix]);
 
-  // 最近 7 天的统计
-  const recentStats = useMemo(() => {
-    const last7 = [];
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
-      const key = d.toISOString().slice(0, 10);
-      last7.push({ date: key, minutes: lookup.get(key) ?? 0 });
-    }
-    const total = last7.reduce((s, x) => s + x.minutes, 0);
-    const activeDays = last7.filter((x) => x.minutes > 0).length;
-    return { last7, total, activeDays };
-  }, [lookup]);
-
   // 热力图 color 类（Tailwind v4 自定义变量）
   const heatBg = (level: number) => {
     if (level < 0) return "bg-slate-100 dark:bg-slate-200"; // 未来
@@ -113,105 +99,58 @@ export default function StudyHeatmap({ days, weeks = 16 }: Props) {
   };
 
   return (
-    <div className="panel-card p-5">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="panel-label">学习时长热力图 · {weeks} 周</p>
-          <h3 className="mt-0.5 text-base font-semibold text-slate-900">
-            按周分布的学习分钟数
-          </h3>
-        </div>
-        <div className="flex gap-4 text-right">
-          <div>
-            <p className="text-[11px] text-slate-500">近 7 天累计</p>
-            <p className="text-lg font-semibold text-slate-900">
-              {recentStats.total} 分
-              <span className="ml-1 text-xs font-normal text-slate-400">
-                ({Math.round(recentStats.total / 60 * 10) / 10} 时)
-              </span>
-            </p>
-          </div>
-          <div>
-            <p className="text-[11px] text-slate-500">活跃天数</p>
-            <p className="text-lg font-semibold text-slate-900">
-              {recentStats.activeDays}
-              <span className="ml-1 text-xs font-normal text-slate-400">/ 7</span>
-            </p>
-          </div>
-        </div>
+    <div>
+      {/* 轻量标题（单行） */}
+      <div className="flex items-baseline gap-2 mb-3">
+        <h3 className="text-sm font-semibold text-slate-900">{t("学习时长热力图")} · {weeks} {t("周")}</h3>
       </div>
 
-      {/* 矩阵 */}
-      <div className="overflow-x-auto">
-        <div className="inline-block min-w-full">
-          {/* 月份标签行 */}
-          <div className="relative ml-5 mb-1 h-4">
-            {monthLabels.map((l) => (
-              <span
-                key={l.col}
-                className="absolute top-0 text-[10px] text-slate-500"
-                style={{ left: `${l.col * 13}px` }}
-              >
-                {l.text}
-              </span>
-            ))}
-          </div>
-
-          <div className="flex">
-            {/* 星期标签列 */}
-            <div className="mr-1 flex flex-col justify-between py-0.5 pr-1 text-[10px] text-slate-500">
-              <span>{DOW[0]}</span>
-              <span />
-              <span>{DOW[2]}</span>
-              <span />
-              <span>{DOW[4]}</span>
-              <span />
-              <span>{DOW[6]}</span>
-            </div>
-
-            {/* 热力格矩阵 */}
-            <div className="flex gap-[3px]">
-              {matrix.map((col, ci) => (
-                <div key={ci} className="flex flex-col gap-[3px]">
-                  {col.map((cell) => {
-                    const tooltip =
-                      cell.level < 0
-                        ? cell.date
-                        : `${cell.date} · ${cell.minutes} 分钟${
-                            cell.minutes > 0
-                              ? ` · ${Math.round((cell.minutes / 60) * 10) / 10} 时`
-                              : ""
-                          }`;
-                    return (
-                      <div
-                        key={cell.date}
-                        title={tooltip}
-                        className={`h-[11px] w-[11px] rounded-[2px] transition-opacity hover:opacity-80 ${heatBg(cell.level)} ${
-                          cell.level === 0 && cell.minutes >= 0
-                            ? "ring-1 ring-slate-200"
-                            : ""
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+      {/* 月份标签行 */}
+      <div className="relative ml-6 mb-1 h-4">
+        {monthLabels.map((l) => (
+          <span
+            key={l.col}
+            className="absolute top-0 text-[10px] text-slate-500"
+          style={{ left: `${(l.col / weeks) * 100}%` }}
+          >
+            {lang === "en" ? new Intl.DateTimeFormat("en", { month: "short" }).format(new Date(2026, Number(l.text.replace("月", "")) - 1, 1)) : l.text}
+          </span>
+        ))}
       </div>
 
-      {/* 图例 */}
-      <div className="mt-4 flex items-center justify-between text-[10px] text-slate-500">
-        <span>少</span>
-        <div className="flex items-center gap-1">
-          {LEVEL_LABELS.map((_label, i) => (
-            <div key={i} className="flex items-center gap-1">
-              <div className={`h-[10px] w-[10px] rounded-[2px] ${heatBg(i)}`} />
+      <div className="flex w-full">
+        {/* 星期标签列 */}
+        <div className="mr-2 grid w-8 shrink-0 grid-rows-7 gap-[4px] pr-1 text-[11px] text-slate-500">
+          {DOW.map((day, index) => <span key={day} className="flex items-center justify-end">{lang === "en" ? ["M", "T", "W", "T", "F", "S", "S"][index] : day}</span>)}
+        </div>
+
+        {/* 热力格矩阵（格子放大到 15px） */}
+        <div className="grid flex-1 min-w-0 gap-[4px]" style={{ gridTemplateColumns: `repeat(${weeks}, minmax(0, 1fr))` }}>
+          {matrix.map((col, ci) => (
+            <div key={ci} className="grid min-w-0 gap-[4px]" style={{ gridTemplateRows: "repeat(7, minmax(0, 1fr))" }}>
+              {col.map((cell) => {
+                return (
+                  <div
+                    key={cell.date}
+                    data-tooltip={`${cell.date}\n${cell.level < 0 ? t("尚未到来") : `${cell.minutes} ${t("分钟")}`}`}
+                    data-tip-label={cell.date}
+                    data-tip-value={cell.level < 0 ? t("尚未到来") : `${cell.minutes} ${t("分钟")}`}
+                    aria-label={`${cell.date}，${cell.level < 0 ? t("尚未到来") : `${t("学习")} ${cell.minutes} ${t("分钟")}`}`}
+                    tabIndex={0}
+                    className={`analytics-data-tip aspect-square w-full rounded-[3px] transition-opacity hover:opacity-80 ${heatBg(cell.level)} ${cell.level === 0 && cell.minutes >= 0 ? "ring-1 ring-slate-200" : ""}`}
+                  />
+                );
+              })}
             </div>
           ))}
         </div>
-        <span>多</span>
+      </div>
+
+      {/* 图例（渐变色块，靠右对齐） */}
+      <div className="study-heatmap-legend mt-4 flex items-center justify-end gap-1 text-[10px] text-slate-500">
+        {LEVEL_LABELS.map((_label, i) => (
+          <div key={i} className={`h-[10px] w-[10px] rounded-[2px] ${heatBg(i)}`} />
+        ))}
       </div>
     </div>
   );

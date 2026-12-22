@@ -1,4 +1,5 @@
 import type { Dimension } from "../api/types";
+import { usePrefs } from "../prefs";
 
 const SIZE = 320;
 const CENTER = SIZE / 2;
@@ -31,6 +32,7 @@ export default function CourseRadar(props: {
   courseId: number;
   dimensions: Record<string, Dimension>;
 }) {
+  const { t } = usePrefs();
   const { dimensions } = props;
 
   const axes: Axis[] = Object.entries(dimensions).map(([name, dim], index) => {
@@ -59,20 +61,20 @@ export default function CourseRadar(props: {
       : null;
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-sm font-medium text-slate-700">课程能力雷达</h2>
-        <span className="text-[10px] text-slate-400">
-          真实 {realCount} 维 · 暂无数据 {missingCount} 维
-        </span>
-      </div>
-      <p className="mt-0.5 text-[11px] leading-5 text-slate-400">
-        蓝色为真实作答证据；灰色虚线为暂无数据，不计入能力评价
-      </p>
-      <div className="mt-2 flex justify-center">
-        <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="w-full max-w-[300px]" role="img" aria-label="课程能力雷达图">
+    <div className="course-radar">
+      {realCount === 0 && <p className="course-radar-empty">{t("完成关卡中的独立作答后，这里会出现你的能力轮廓。")}</p>}
+      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="course-radar-chart" role="img" aria-label={t("课程能力雷达图")}>
+          <defs>
+            <linearGradient id="radarTerrain" x1="0%" y1="0%" x2="75%" y2="100%">
+              <stop stopColor="#a7cfaa" stopOpacity=".86" />
+              <stop offset="1" stopColor="#3b8667" stopOpacity=".48" />
+            </linearGradient>
+            <filter id="radarDepth" x="-40%" y="-40%" width="180%" height="180%">
+              <feDropShadow dx="0" dy="9" stdDeviation="7" floodColor="#1a5137" floodOpacity=".22" />
+            </filter>
+          </defs>
           {rings.map((pts, i) => (
-            <polygon key={i} points={pts} fill="none" stroke="var(--color-slate-200)" strokeWidth={1} />
+            <polygon key={i} points={pts} fill={i === 3 ? "#f3f8f0" : "none"} stroke={i === 3 ? "#9fbea6" : "#d4dfd1"} strokeWidth={i === 3 ? 1.5 : 1} />
           ))}
           {axes.map((axis) => {
             const [x, y] = point(axis.index, total, 1);
@@ -83,7 +85,7 @@ export default function CourseRadar(props: {
                 y1={CENTER}
                 x2={x}
                 y2={y}
-                stroke={axis.real ? "var(--color-slate-200)" : "var(--color-slate-500)"}
+                stroke={axis.real ? "#d4dfd1" : "#acb8a9"}
                 strokeWidth={1}
                 strokeDasharray={axis.real ? undefined : "4 4"}
               />
@@ -92,11 +94,11 @@ export default function CourseRadar(props: {
           {dataPolygon && (
             <polygon
               points={dataPolygon}
-              fill="var(--color-blue-600)"
-              fillOpacity={0.18}
-              stroke="var(--color-blue-600)"
-              strokeWidth={2}
+              fill="url(#radarTerrain)"
+              stroke="#2d6748"
+              strokeWidth={2.5}
               strokeLinejoin="round"
+              filter="url(#radarDepth)"
             />
           )}
           {axes.map((axis) => {
@@ -108,12 +110,10 @@ export default function CourseRadar(props: {
                 cx={x}
                 cy={y}
                 r={4.5}
-                fill="var(--color-blue-600)"
+                fill="#2d6748"
                 stroke="var(--color-white)"
                 strokeWidth={1.5}
-              >
-                <title>{`${axis.name}：${axis.value} 分（真实证据 ${axis.samples} 样本）`}</title>
-              </circle>
+              />
             );
           })}
           {missingCount > 0 && (
@@ -124,12 +124,10 @@ export default function CourseRadar(props: {
               fill="var(--color-white)"
               stroke="var(--color-slate-500)"
               strokeWidth={1.5}
-            >
-              <title>{`暂无数据：${axes.filter((a) => !a.real).map((a) => a.name).join("、")}`}</title>
-            </circle>
+            />
           )}
           {axes.map((axis) => {
-            const [x, y] = point(axis.index, total, 1.28);
+            const [x, y] = point(axis.index, total, 1.34);
             return (
               <text
                 key={`label-${axis.name}`}
@@ -138,25 +136,25 @@ export default function CourseRadar(props: {
                 textAnchor="middle"
                 dominantBaseline="middle"
                 fontSize={11}
-                fill="var(--color-slate-700)"
+                fontWeight={600}
+                fill="#263f30"
               >
-                {axis.name}
+                {t(axis.name)}
                 <tspan
                   x={x}
                   dy={14}
                   fontSize={10}
-                  fill={axis.real ? "var(--color-blue-600)" : "var(--color-slate-500)"}
+                  fill={axis.real ? "#2d6748" : "#78877b"}
                 >
-                  {axis.real ? `${axis.value} 分` : "暂无数据"}
+                  {axis.real ? `${axis.value} ${t("分")}` : t("暂无数据")}
                 </tspan>
               </text>
             );
           })}
         </svg>
-      </div>
-      <p className="mt-1 text-center text-[10px] leading-4 text-slate-400">
-        随作答更新：完成关卡后，对应维度会显示真实分数
-      </p>
-    </section>
+        <div className="course-radar-legend">
+          {axes.map((axis) => <span key={axis.name} className="analytics-data-tip" tabIndex={0} data-tooltip={`${t(axis.name)}：${axis.real ? `${axis.value} ${t("分")} · ${axis.samples} ${t("次证据")}` : t("暂无作答证据")}`}><i />{t(axis.name)}<strong>{axis.real ? `${axis.value} ${t("分")}` : t("待测")}</strong></span>)}
+        </div>
+    </div>
   );
 }
