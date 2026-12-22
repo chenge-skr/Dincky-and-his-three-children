@@ -7,6 +7,7 @@ import {
   type Theme,
   type Voice,
 } from "../prefs";
+import "./Preferences.css";
 
 type Option<T extends string> = { value: T; label: string; hint?: string };
 
@@ -47,7 +48,7 @@ function Segmented<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="mt-3 grid grid-flow-col auto-cols-fr gap-2">
+    <div className="prefs-segments mt-3 grid grid-flow-col auto-cols-fr gap-2">
       {options.map((option) => {
         const active = value === option.value;
         return (
@@ -88,7 +89,7 @@ export default function Settings() {
   } = usePrefs();
 
   return (
-    <div className="mx-auto min-h-full max-w-[720px] bg-slate-50 px-5 pt-8 pb-16">
+    <div className="prefs-page settings-page mx-auto min-h-full max-w-[900px] bg-slate-50 px-5 pt-8 pb-16">
       <button onClick={() => navigate(-1)} className="text-sm text-slate-400">
         {t("← 返回")}
       </button>
@@ -99,12 +100,12 @@ export default function Settings() {
         {t("在这里调整外观、字号和界面语言。设置会自动保存在本机。")}
       </p>
 
-      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="settings-grid"><section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="text-base font-medium text-slate-900">{t("外观主题")}</h2>
         <p className="mt-1 text-xs text-slate-500">
           {t("主题与字号立即生效；界面语言会应用到导航和主要页面。")}
         </p>
-        <Segmented options={THEMES} value={theme} onChange={setTheme} />
+        <Segmented options={THEMES.map((o) => ({ ...o, label: t(o.label) }))} value={theme} onChange={setTheme} />
       </section>
 
       <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
@@ -120,7 +121,7 @@ export default function Settings() {
         <p className="mt-1 text-xs leading-5 text-slate-500">
           {t("课程内容（题目、资料、AI 生成内容）保持原语言，不受此设置影响。")}
         </p>
-        <Segmented options={LANGS} value={lang} onChange={setLang} />
+        <Segmented options={LANGS.map((o) => ({ ...o, label: o.value === "en" ? "English" : "中文" }))} value={lang} onChange={setLang} />
       </section>
 
       <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
@@ -146,13 +147,14 @@ export default function Settings() {
           onChange={setGender}
         />
       </section>
+      </div>
 
       <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
         <div className="flex items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-medium text-slate-900">{t("当前设置")}</h2>
             <p className="mt-1 text-xs text-slate-500">
-              {t("主题")}: {t(theme === "dark" ? "深色" : "浅色")} · {t("字号大小")}:{" "}
+              {t("外观主题")}: {t(theme === "dark" ? "深色" : "浅色")} · {t("字号大小")}:{" "}
               {t(fontSize === "small" ? "小" : fontSize === "large" ? "大" : "中")} ·{" "}
               {t("界面语言")}: {t(lang === "en" ? "英文" : "中文")}
             </p>

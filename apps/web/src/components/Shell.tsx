@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { usePrefs } from "../prefs";
 import Pet from "../pet/Pet";
+import HoldDelete from "./HoldDelete";
 
 const MODE_DOT: Record<string, string> = {
   fast: "bg-amber-400",
@@ -39,8 +40,11 @@ export default function Shell() {
   const { t } = usePrefs();
   const match = location.pathname.match(/^\/courses\/(\d+)/);
   const cid = match ? Number(match[1]) : null;
+  const [lastCid, setLastCid] = useState<number | null>(() => { try { const value = Number(window.localStorage.getItem('last-course-id')); return Number.isFinite(value) && value > 0 ? value : null; } catch { return null; } });
+  useEffect(() => { if (cid != null) { setLastCid(cid); try { window.localStorage.setItem('last-course-id', String(cid)); } catch { /* 本机存储不可用时仍保留当前会话 */ } } }, [cid]);
   const courses = useQuery({ queryKey: ["courses"], queryFn: () => api.courses() });
-  const active = courses.data?.find((c) => c.id === cid);
+  const navigationCid = cid ?? (courses.data?.some((c) => c.id === lastCid) ? lastCid : courses.data?.[0]?.id ?? null);
+  const active = courses.data?.find((c) => c.id === navigationCid);
 
   const removeCourse = useMutation({
     mutationFn: (id: number) => api.deleteCourse(id),
@@ -68,12 +72,8 @@ export default function Shell() {
     },
   });
 
-  const requestDelete = (id: number, subject: string) => {
+  const requestDelete = (id: number) => {
     if (removeCourse.isPending) return;
-    const confirmed = window.confirm(
-      `删除主题「${subject}」？\n\n主题下的资料、关卡、题目、作答记录、构建轨迹和上传缓存都会删除，且不能恢复。`,
-    );
-    if (!confirmed) return;
     setDeletingId(id);
     removeCourse.mutate(id);
   };
@@ -83,12 +83,10 @@ export default function Shell() {
     setOpen(false);
   };
 
-  const functions = cid
+  const functions = navigationCid
     ? [
-        { label: t("学情地图"), to: `/courses/${cid}/analytics` },
-        { label: t("学习总览"), to: `/courses/${cid}` },
-        { label: t("错题重练"), to: `/courses/${cid}/reviews` },
-        { label: t("学习报告"), to: `/courses/${cid}/report` },
+        { label: t("学情地图"), to: `/courses/${navigationCid}/analytics` },
+        { label: t("学习总览"), to: `/courses/${navigationCid}` },
       ]
     : [];
 
@@ -101,7 +99,7 @@ export default function Shell() {
         }`}
       >
         <div className="flex items-center justify-between px-4 pb-3 pt-5">
-          <span className="text-sm font-semibold text-slate-900">学习通道</span>
+          <span className="text-sm font-semibold text-slate-900">{t("学习通道")}</span>
           <button onClick={() => setOpen(false)} className="text-slate-400 md:hidden">
             ✕
           </button>
@@ -130,34 +128,7 @@ export default function Shell() {
                   <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${MODE_DOT[c.mode] ?? "bg-slate-400"}`} />
                   <span className="truncate">{c.subject}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => requestDelete(c.id, c.subject)}
-                  disabled={deletingId === c.id || removeCourse.isPending}
-                  title="删除主题及其后台缓存"
-                  aria-label={`删除主题 ${c.subject}`}
-                  className="shrink-0 rounded-md p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:cursor-wait disabled:opacity-40"
-                >
-                  {deletingId === c.id ? (
-                    <span className="text-[11px] leading-none">…</span>
-                  ) : (
-                    <svg
-                      viewBox="0 0 24 24"
-                      className="h-3.5 w-3.5"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M3 6h18" />
-                      <path d="M8 6V4h8v2" />
-                      <path d="M19 6l-1 14H6L5 6" />
-                      <path d="M10 11v5M14 11v5" />
-                    </svg>
-                  )}
-                </button>
+                <HoldDelete label={`${t("删除主题")} ${c.subject}`} hint={t("长按删除")} disabled={deletingId === c.id || removeCourse.isPending} onConfirm={() => requestDelete(c.id)} />
               </div>
             ))}
             {courses.data?.length === 0 && (
@@ -251,7 +222,7 @@ export default function Shell() {
             ☰
           </button>
           <span className="text-sm font-medium text-slate-800">
-            {active?.subject ?? "学习通道"}
+            {active?.subject ?? t("学习通道")}
           </span>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">

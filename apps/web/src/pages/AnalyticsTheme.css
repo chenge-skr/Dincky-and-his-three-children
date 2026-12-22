@@ -1,0 +1,55 @@
+/* 深色学情地图：面板、图表与报告共用可读的层次。 */
+[data-theme="dark"] .analytics-root { background: #0d1915; color: #e6eee7; }
+[data-theme="dark"] .analytics-bg { opacity: .14; }
+[data-theme="dark"] .analytics-sidenav { background: rgba(19,35,28,.94); border-color: #385347; box-shadow: 0 10px 28px rgba(0,0,0,.28); }
+[data-theme="dark"] .analytics-sidenav-title { color: #edf5ed; border-color: #41594a; }
+[data-theme="dark"] .analytics-sidenav-item { color: #c4d6c9; }
+[data-theme="dark"] .analytics-sidenav-item:hover, [data-theme="dark"] .analytics-sidenav-item.is-active { background: #2d4939; color: #f1f8f1; box-shadow: inset 0 0 0 1px #5a8064; }
+[data-theme="dark"] .analytics-sidenav-connector { background: #51725a; }
+[data-theme="dark"] .analytics-course-trigger { background: #1d3427; border-color: #52725b; color: #eef5ee; }
+[data-theme="dark"] .analytics-course-menu { background: #1d3427; border-color: #52725b; }
+[data-theme="dark"] .analytics-course-menu button { color: #dce9dc; }
+[data-theme="dark"] .analytics-course-menu button:hover, [data-theme="dark"] .analytics-course-menu button[aria-selected="true"] { background: #345840; color: white; }
+[data-theme="dark"] .analytics-intro h1, [data-theme="dark"] .analytics-block .block-header-title { color: #edf5ed; }
+[data-theme="dark"] .analytics-block .block-header-sub, [data-theme="dark"] .analytics-journey small, [data-theme="dark"] .analytics-journey span { color: #b9ccbd; }
+[data-theme="dark"] .analytics-journey strong { color: #f2f7f1; }
+[data-theme="dark"] .analytics-journey-stop:hover { background: rgba(76,121,88,.22); }
+[data-theme="dark"] .analytics-block, [data-theme="dark"] #report.analytics-block-amber { background: rgba(20,37,29,.95); border-color: #375446; box-shadow: 0 9px 26px rgba(0,0,0,.18); }
+[data-theme="dark"] .analytics-block .panel-card, [data-theme="dark"] .analytics-block .analytics-chart-panel, [data-theme="dark"] .analytics-block .analytics-progress-panel, [data-theme="dark"] #report .analytics-report-section { background: #1b3125; border-color: #415e4c; box-shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 6px 16px rgba(0,0,0,.12); }
+[data-theme="dark"] .analytics-block .analytics-chart-panel h3, [data-theme="dark"] .analytics-block .analytics-progress-panel h3, [data-theme="dark"] .analytics-card-heading { color: #e4eee4; }
+[data-theme="dark"] .analytics-root .vis-grid > div { background: #20372a; border-color: #4a6653; box-shadow: 0 5px 14px rgba(0,0,0,.15); }
+[data-theme="dark"] .analytics-root .vis-grid p { color: #c3d6c6; }
+[data-theme="dark"] .analytics-root .vis-grid p.text-2xl { color: #f3f8f2; }
+[data-theme="dark"] .analytics-root .vis-grid svg circle:first-child, [data-theme="dark"] .analytics-root .vis-grid svg path:first-child { stroke: #4c6854; }
+[data-theme="dark"] .analytics-root .study-heatmap-legend { color: #d0dfd1; }
+[data-theme="dark"] .analytics-root .study-heatmap-legend > div { border: 1px solid rgba(229,242,229,.3); }
+[data-theme="dark"] .analytics-root .analytics-daily-axis { border-color: #4c6854; }
+[data-theme="dark"] .analytics-root .analytics-week-summary { background: #263e30; }
+[data-theme="dark"] .analytics-root .analytics-week-summary span { color: #d6e5d8; }
+[data-theme="dark"] #report .analytics-report-heading-row, [data-theme="dark"] #report .analytics-report-goal, [data-theme="dark"] #report .analytics-report-section, [data-theme="dark"] #report .analytics-concepts li { border-color: #415c49; }
+[data-theme="dark"] #report .analytics-report-goal h3, [data-theme="dark"] #report .analytics-report-facts dd, [data-theme="dark"] #report .analytics-concepts-heading h3, [data-theme="dark"] #report .analytics-concept-name, [data-theme="dark"] #report .analytics-score-ring-label { color: #f0f5ec; }
+[data-theme="dark"] #report .analytics-report-goal > span, [data-theme="dark"] #report .analytics-report-goal p, [data-theme="dark"] #report .analytics-report-facts dt, [data-theme="dark"] #report .analytics-report-facts dd span, [data-theme="dark"] #report .analytics-concepts-heading > span, [data-theme="dark"] #report .analytics-concepts li small { color: #bed0bd; }
+[data-theme="dark"] #report .analytics-report-gaps { border-color: #46634c; color: #e8d29c; }
+[data-theme="dark"] #report .analytics-report-gaps summary { padding: 8px 10px; border: 1px solid #6b7857; border-radius: 8px; background: #37402b; color: #f0dbab; transition: background 180ms ease, transform 180ms ease; }
+[data-theme="dark"] #report .analytics-report-gaps summary:hover { background: #4b5534; transform: translateY(-2px); }
+[data-theme="dark"] #report .analytics-report-gaps summary span, [data-theme="dark"] #report .analytics-report-gaps summary strong { color: #f0dbab; }
+[data-theme="dark"] #report .analytics-report-buttons button, [data-theme="dark"] #report .analytics-target-hint { background: #294332; border-color: #65836c; color: #f1f7ed; transition: background 180ms ease, transform 180ms ease, box-shadow 180ms ease; }
+[data-theme="dark"] #report .analytics-report-buttons button:hover, [data-theme="dark"] #report .analytics-target-hint:hover { background: #3a5a43; transform: translateY(-2px); box-shadow: 0 5px 12px rgba(0,0,0,.18); }
+[data-theme="dark"] #report .analytics-concept-track, [data-theme="dark"] #report .analytics-report-coverage { background: #354b37; }
+[data-theme="dark"] .analytics-data-tip:hover::after, [data-theme="dark"] .analytics-data-tip:focus-visible::after { background: #e9f1e8; color: #173623; border: 1px solid #a7c1ab; }
+[data-theme="dark"] .analytics-root .empty-state { background: #22392b; border-color: #4a6953; color: #d4e3d5; }
+[data-theme="dark"] .analytics-root .block-header-pin, [data-theme="dark"] .analytics-root .analytics-journey-mark, [data-theme="dark"] .analytics-root .analytics-sidenav-emoji { filter: brightness(1.14) saturate(.8); }
+[data-theme="light"] .analytics-root .block-header-pin, [data-theme="light"] .analytics-root .analytics-journey-mark, [data-theme="light"] .analytics-root .analytics-sidenav-emoji { filter: brightness(1.04); }
+@media (prefers-reduced-motion: reduce) { [data-theme="dark"] #report .analytics-report-gaps summary, [data-theme="dark"] #report .analytics-report-buttons button { transition: none; } }
+
+/* 图格与雷达在深色背景上保持可辨的层级。 */
+[data-theme="dark"] .analytics-root { --color-heat-0:#31473a; --color-heat-1:#426d50; --color-heat-2:#5e9769; --color-heat-3:#7db782; --color-heat-4:#9fd0a3; --color-heat-5:#c3e1bf; --color-heat-6:#e1f1d9; }
+[data-theme="dark"] .analytics-root .study-heatmap-legend > div { border-color:#8faa93; }
+[data-theme="dark"] .analytics-root .course-radar-chart polygon:first-of-type { fill:#223a2c;stroke:#8bb696; }
+[data-theme="dark"] .analytics-root .course-radar-chart polygon:not(:first-of-type) { stroke:#587b61; }
+[data-theme="dark"] .analytics-root .course-radar-chart line { stroke:#729479; }
+[data-theme="dark"] .analytics-root .course-radar-chart text { fill:#eff7ed; }
+[data-theme="dark"] .analytics-root .course-radar-chart tspan { fill:#c8dec8; }
+[data-theme="dark"] .analytics-root .course-radar-empty, [data-theme="dark"] .analytics-root .course-radar-legend > span { color:#d8ead9; }
+[data-theme="dark"] .analytics-root .course-radar-legend strong { color:#eff8ed; }
+[data-theme="dark"] .analytics-root .course-radar-legend i { background:#a1d3a4; }

@@ -1,0 +1,18 @@
+/* UI Moments (c) 2026 guanmo-ai, MIT License. Adapted interaction styling. */
+.moment-copy,.moment-download{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 11px;border:1px solid #9fb49e;border-radius:8px;background:#f4f8ef;color:#315a3c;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;transition:transform .2s ease,background .2s ease,width .4s cubic-bezier(.2,.8,.3,1.1)}
+.moment-copy:hover,.moment-download:hover{background:#e9f3e8}.moment-copy:active,.moment-download:active{transform:scale(.95)}
+.moment-copy:focus-visible,.moment-download:focus-visible{outline:2px solid #57906a;outline-offset:3px}
+.moment-copy svg,.moment-download svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.moment-copy-icon{display:grid;place-items:center}.moment-copy-icon svg{grid-area:1/1;transition:transform .32s ease,opacity .2s ease}.moment-copy-icon .check{stroke-dasharray:16;stroke-dashoffset:16;transition:stroke-dashoffset .34s ease}
+.moment-copy-swap{display:grid;overflow:hidden}.moment-copy-swap span{grid-area:1/1;transition:transform .35s ease,opacity .2s ease}.moment-copy-swap span:last-child{transform:translateY(110%);opacity:0}
+.moment-copy[data-state="done"] .clip,.moment-copy[data-state="error"] .clip{transform:scale(.35);opacity:0}.moment-copy[data-state="done"] .check,.moment-copy[data-state="error"] .check{stroke-dashoffset:0}
+.moment-copy[data-state="done"] .moment-copy-swap span:first-child,.moment-copy[data-state="error"] .moment-copy-swap span:first-child{transform:translateY(-110%);opacity:0}
+.moment-copy[data-state="done"] .moment-copy-swap span:last-child,.moment-copy[data-state="error"] .moment-copy-swap span:last-child{transform:translateY(0);opacity:1}
+.moment-download{min-width:120px;overflow:hidden}.moment-download[data-state="loading"],.moment-download[data-state="done"]{min-width:34px;width:34px;padding:0}
+.moment-download-label{display:inline-flex;align-items:center;gap:5px;transition:opacity .18s ease}.moment-download[data-state="loading"] .moment-download-label,.moment-download[data-state="done"] .moment-download-label{opacity:0}
+.moment-download-ring,.moment-download-check{position:absolute;inset:0;margin:auto;opacity:0;transition:opacity .2s ease}.moment-download-ring{width:28px!important;height:28px!important;transform:rotate(-90deg)}.moment-download-ring circle{fill:none;stroke-width:3}.moment-download-ring .track{stroke:#a4b6a3}.moment-download-ring .bar{stroke:#3b8a58;stroke-dasharray:81.7;stroke-linecap:round}.moment-download[data-state="loading"] .moment-download-ring{opacity:1}
+.moment-download-check{stroke-dasharray:18;stroke-dashoffset:18}.moment-download[data-state="done"] .moment-download-check{opacity:1;stroke-dashoffset:0}
+.analytics-report-heading-row .analytics-report-buttons .moment-download[data-state="loading"],.analytics-report-heading-row .analytics-report-buttons .moment-download[data-state="done"]{width:36px;min-width:36px;padding:0}
+[data-theme="dark"] .moment-copy,[data-theme="dark"] .moment-download{background:#294332;border-color:#65836c;color:#f1f7ed}[data-theme="dark"] .moment-copy:hover,[data-theme="dark"] .moment-download:hover{background:#3a5a43}[data-theme="dark"] .moment-download-ring .track{stroke:#719279}[data-theme="dark"] .moment-download-ring .bar{stroke:#c5e7c7}
+@media(max-width:460px){.moment-copy,.moment-download{font-size:11px;padding-inline:8px}.moment-download{min-width:105px}}
+@media(prefers-reduced-motion:reduce){.moment-copy,.moment-download,.moment-copy svg,.moment-copy-swap span,.moment-download-label,.moment-download-ring,.moment-download-check{transition:none!important}}
